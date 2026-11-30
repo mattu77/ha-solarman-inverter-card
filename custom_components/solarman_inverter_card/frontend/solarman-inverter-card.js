@@ -154,7 +154,7 @@ const TILES = [
     rows: [
       ...[1, 2, 3].map((n) => [`L${n}`, (c) => c.fmt(`load_l${n}_power`, "W")]),
       ["Backup output", (c) => c.fmt("load_ups_power", "W")],
-      ["Supplied by", (c) => c.sourcesText()],
+      ["Sources", (c) => c.sourcesRow()],
       ["Used today", (c) => c.fmt("today_load_consumption", 1, " kWh")],
     ],
   },
@@ -301,6 +301,16 @@ class SolarmanInverterCard extends HTMLElement {
     return src.length ? src.map((p) => `${p.name.toLowerCase()} ${fix(p.share * 100, 0)} %`).join(" · ") : null;
   }
 
+  // Compact, colour-coded shares for the Home tile (the full text is the tooltip).
+  sourcesRow() {
+    const src = this.sources();
+    if (!src.length) return null;
+    return {
+      html: src.map((p) => `<span style="color:${p.color}">${fix(p.share * 100, 0)} %</span>`).join(" · "),
+      title: this.sourcesText(),
+    };
+  }
+
   _programMinutes(n) {
     const t = this.text(`program_${n}_time`);
     const m = t && /^(\d{1,2}):(\d{2})/.exec(t);
@@ -343,7 +353,7 @@ class SolarmanInverterCard extends HTMLElement {
         .map(([name, color]) => `<path class="line mix off" data-mix="${line}:${name}" d="${d}" stroke="${color}"></path>`)
         .join("");
     const tiles = cfg.details === false ? "" : `<div class="tiles">${TILES.map(
-      (t, ti) => `<div class="tile" style="--c:${t.color}"><h4><ha-icon icon="${t.icon}" data-tileicon="${t.title}"></ha-icon>${t.title}</h4>${t.rows
+      (t, ti) => `<div class="tile" data-tile="${t.title}" style="--c:${t.color}"><h4><ha-icon icon="${t.icon}" data-tileicon="${t.title}"></ha-icon>${t.title}</h4>${t.rows
         .map((r, ri) => `<div class="row" data-row="${ti}.${ri}"><span class="k">${typeof r[0] === "string" ? esc(r[0]) : ""}</span><span class="val"></span></div>`)
         .join("")}</div>`
     ).join("")}</div>`;
@@ -386,6 +396,7 @@ class SolarmanInverterCard extends HTMLElement {
       missing: root.querySelector("[data-missing]"),
       mix: {},
       flow: root.querySelector(".flow"),
+      homeTile: root.querySelector('[data-tile="Home"]'),
       batteryIcons: [root.querySelector('[data-node="battery"] ha-icon'), root.querySelector('[data-tileicon="Battery"]')].filter(Boolean),
     };
     for (const e of root.querySelectorAll("[data-mix]")) {
@@ -539,7 +550,10 @@ class SolarmanInverterCard extends HTMLElement {
     // the home icon takes the colour of the source with the largest share
     const top = this.sources().reduce((m, p) => (m === null || p.share > m.share ? p : m), null);
     const homeColor = top ? top.color : "var(--secondary-text-color)";
-    if (el.node.home.style.getPropertyValue("--c") !== homeColor) el.node.home.style.setProperty("--c", homeColor);
+    for (const target of [el.node.home, el.homeTile]) {
+      // the Home detail tile (edge and icon) follows the same colour
+      if (target && target.style.getPropertyValue("--c") !== homeColor) target.style.setProperty("--c", homeColor);
+    }
     el.node.pv.classList.toggle("off", pv === null || pv < IDLE_W);
     el.node.grid.classList.toggle("off", grid === null);
     el.node.battery.classList.toggle("off", batt === null);
@@ -588,7 +602,12 @@ class SolarmanInverterCard extends HTMLElement {
           if (typeof r[0] === "function") this._set(row.firstElementChild, r[0](this));
           const val = row.lastElementChild;
           const bad = typeof res === "object" && !!res.bad;
-          this._set(val, typeof res === "object" ? res.text : res);
+          if (typeof res === "object" && res.html !== undefined) {
+            if (val.innerHTML !== res.html) val.innerHTML = res.html; // built here from numbers and fixed colours only
+            row.title = res.title || "";
+          } else {
+            this._set(val, typeof res === "object" ? res.text : res);
+          }
           val.classList.toggle("bad", bad);
           if (t.programs) row.classList.toggle("now", r[2] !== undefined && r[2] === active);
         })

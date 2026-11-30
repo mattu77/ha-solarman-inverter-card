@@ -58,7 +58,7 @@ All optional.
   changes with the state of charge in five levels of 20 %. The ring around
   home is coloured by where the power comes from at that moment: solar
   (yellow), grid (blue) and battery (green), each in proportion to its share. The
-  home icon takes the colour of the largest source. The
+  home icon, and the Home detail tile, take the colour of the largest source. The
   dots flowing to home are coloured the same way: with three equal sources
   every third dot has the same colour. The same rule applies to the battery
   while it charges (yellow and blue for solar and grid; plain green while
