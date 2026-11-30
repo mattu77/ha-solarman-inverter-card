@@ -536,6 +536,10 @@ class SolarmanInverterCard extends HTMLElement {
       else el.node.home.style.removeProperty("--ring");
     }
     el.node.home.title = this.sourcesText() || "";
+    // the home icon takes the colour of the source with the largest share
+    const top = this.sources().reduce((m, p) => (m === null || p.share > m.share ? p : m), null);
+    const homeColor = top ? top.color : "var(--secondary-text-color)";
+    if (el.node.home.style.getPropertyValue("--c") !== homeColor) el.node.home.style.setProperty("--c", homeColor);
     el.node.pv.classList.toggle("off", pv === null || pv < IDLE_W);
     el.node.grid.classList.toggle("off", grid === null);
     el.node.battery.classList.toggle("off", batt === null);
