@@ -1,6 +1,6 @@
 /*
  * Solarman inverter card for Home Assistant.
- * Animated energy-flow diagram (solar, grid, battery, home) with details below.
+ * Animated energy-flow diagram (solar top, grid left, home right, battery bottom) with details below.
  * Reads the entities created by the Solarman integration (davidrapan/ha-solarman).
  *
  *   type: custom:solarman-inverter-card
@@ -67,7 +67,8 @@ const STYLE = `
   .chip.alarm { color: #fff; font-weight: 500; background: ${COLORS.bad}; }
   .chip[hidden] { display: none; }
 
-  .flow { position: relative; height: calc(400px * var(--k)); max-width: calc(560px * var(--k)); margin: 0 auto; }
+  .flow { position: relative; height: calc(400px * var(--k)); max-width: calc(560px * var(--k));
+          margin: 0 auto calc(24px * var(--k)); }
   .flow svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
   .line { fill: none; stroke-width: calc(4px * var(--k)); stroke-linecap: round; vector-effect: non-scaling-stroke;
           stroke-dasharray: 0.1 calc(13px * var(--k)); opacity: 0.95; }
@@ -312,16 +313,16 @@ class SolarmanInverterCard extends HTMLElement {
           <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
             <path class="line idle" data-line="pv" d="M50 13 L50 50" stroke="${COLORS.pv}"></path>
             <path class="line idle" data-line="grid" d="M14 50 L50 50" stroke="${COLORS.grid}"></path>
-            <path class="line idle" data-line="battery" d="M86 50 L50 50" stroke="${COLORS.battery}"></path>
-            <path class="line idle" data-line="home" d="M50 50 L50 87" stroke="${COLORS.home}"></path>
+            <path class="line idle" data-line="battery" d="M50 87 L50 50" stroke="${COLORS.battery}"></path>
+            <path class="line idle" data-line="home" d="M50 50 L86 50" stroke="${COLORS.home}"></path>
           </svg>
           ${node("pv", 50, 13, "mdi:solar-power-variant", COLORS.pv)}
           ${node("grid", 14, 50, "mdi:transmission-tower", COLORS.grid)}
-          ${node("battery", 86, 50, "mdi:battery-high", COLORS.battery)}
-          ${node("home", 50, 87, "mdi:home-lightning-bolt", COLORS.home)}
+          ${node("battery", 50, 87, "mdi:battery-high", COLORS.battery)}
+          ${node("home", 86, 50, "mdi:home-lightning-bolt", COLORS.home)}
           ${node("inv", 50, 50, "mdi:sine-wave", "var(--primary-text-color)")}
           <div class="cap" data-f="grid.cap" style="left:14%;top:50%"></div>
-          <div class="cap" data-f="battery.cap" style="left:86%;top:50%"></div>
+          <div class="cap" data-f="battery.cap" style="left:50%;top:87%"></div>
         </div>
         ${tiles}
         <div class="missing" data-missing hidden></div>

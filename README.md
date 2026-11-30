@@ -50,7 +50,8 @@ All optional.
 
 ## What it shows
 
-* **Flow diagram** – solar, grid, battery and home around the inverter. Moving
+* **Flow diagram** – solar (top), grid (left), home (right) and battery
+  (bottom) around the inverter. Moving
   dots show the direction of each flow and move faster with more power; a flow
   under 20 W is drawn as a thin idle line. Grid shows importing / exporting,
   the battery its state of charge and charging / discharging.
