@@ -1,0 +1,13 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Solarman Inverter Card",
+        "description": "Adds the inverter card to your dashboards. The card shows the entities of the Solarman integration; there is nothing to configure here."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Already set up."
+    }
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "domain": "solarman_inverter_card",
+  "name": "Solarman Inverter Card",
+  "codeowners": ["@mattu77"],
+  "config_flow": true,
+  "dependencies": ["frontend", "http"],
+  "documentation": "https://github.com/mattu77/ha-solarman-inverter-card",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.1.0"
+}

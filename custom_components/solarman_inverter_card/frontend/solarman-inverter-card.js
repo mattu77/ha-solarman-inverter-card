@@ -1,0 +1,455 @@
+/*
+ * Solarman inverter card for Home Assistant.
+ * Animated energy-flow diagram (solar, grid, battery, home) with details below.
+ * Reads the entities created by the Solarman integration (davidrapan/ha-solarman).
+ *
+ *   type: custom:solarman-inverter-card
+ *   title: Inverter          # optional
+ *   prefix: inverter_deye    # optional, only needed with more than one inverter
+ *   scale: 1.1               # optional size factor (default 1.1)
+ *   details: true            # optional, false hides the detail tiles
+ *   entities:                # optional overrides, key: entity_id
+ *     pv_power: sensor.my_pv_power
+ *
+ * Part of ha-solarman-inverter-card, GPL-3.0.
+ */
+const COLORS = {
+  pv: "var(--warning-color, #ffa600)",
+  grid: "var(--info-color, #039be5)",
+  battery: "var(--success-color, #43a047)",
+  home: "var(--primary-color, #03a9f4)",
+  bad: "var(--error-color, #db4437)",
+  ok: "var(--success-color, #43a047)",
+};
+const IDLE_W = 20; // below this a flow is drawn as idle
+const BAD_STATES = new Set(["unavailable", "unknown", "none", ""]);
+
+const esc = (v) =>
+  String(v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const fix = (v, d) => Number(v).toFixed(d);
+const power = (w) => (w === null ? "–" : Math.abs(w) >= 1000 ? `${fix(w / 1000, 2)} kW` : `${fix(w, 0)} W`);
+
+// Each key is the end of a Solarman entity id; [domain, suffix].
+const KEYS = {
+  pv_power: "sensor", pv1_power: "sensor", pv2_power: "sensor", pv3_power: "sensor", pv4_power: "sensor",
+  pv1_voltage: "sensor", pv2_voltage: "sensor", pv3_voltage: "sensor", pv4_voltage: "sensor",
+  pv1_current: "sensor", pv2_current: "sensor", pv3_current: "sensor", pv4_current: "sensor",
+  grid_power: "sensor", grid_frequency: "sensor",
+  grid_l1_voltage: "sensor", grid_l2_voltage: "sensor", grid_l3_voltage: "sensor",
+  grid_l1_power: "sensor", grid_l2_power: "sensor", grid_l3_power: "sensor",
+  load_power: "sensor", load_l1_power: "sensor", load_l2_power: "sensor", load_l3_power: "sensor", load_ups_power: "sensor",
+  battery_power: "sensor", battery: "sensor", battery_state: "sensor", battery_voltage: "sensor",
+  battery_current: "sensor", battery_temperature: "sensor", battery_soh: "sensor",
+  battery_bms_charging_current_limit: "sensor", battery_bms_discharging_current_limit: "sensor",
+  device_state: "sensor", device_alarm: "sensor", device_fault: "sensor", device_relay: "sensor",
+  temperature: "sensor", dc_temperature: "sensor", power_losses: "sensor",
+  today_production: "sensor", total_production: "sensor", today_energy_import: "sensor", today_energy_export: "sensor",
+  today_load_consumption: "sensor", today_battery_charge: "sensor", today_battery_discharge: "sensor",
+  work_mode: "select", energy_pattern: "select", time_of_use: "select",
+  battery_alarm: "binary_sensor", battery_fault: "binary_sensor",
+};
+for (let n = 1; n <= 6; n++) {
+  KEYS[`program_${n}_time`] = "time";
+  KEYS[`program_${n}_soc`] = "number";
+  KEYS[`program_${n}_charging`] = "select";
+}
+
+const STYLE = `
+  :host { display: block; }
+  ha-card { font-size: calc(100% * var(--k)); padding: calc(16px * var(--k)); }
+  .head { display: flex; align-items: center; gap: calc(8px * var(--k)); flex-wrap: wrap; margin-bottom: calc(8px * var(--k)); }
+  .title { font-size: 1.25em; font-weight: 500; flex: 1 1 auto; min-width: 0; }
+  .chip { display: inline-flex; align-items: center; gap: calc(4px * var(--k)); padding: 2px calc(10px * var(--k));
+          border-radius: 999px; font-size: 0.85em; line-height: 1.8; white-space: nowrap;
+          background: var(--secondary-background-color); color: var(--primary-text-color); }
+  .chip ha-icon { --mdc-icon-size: calc(16px * var(--k)); }
+  .chip.alarm { color: #fff; font-weight: 500; background: ${COLORS.bad}; }
+  .chip[hidden] { display: none; }
+
+  .flow { position: relative; height: calc(400px * var(--k)); max-width: calc(560px * var(--k)); margin: 0 auto; }
+  .flow svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+  .line { fill: none; stroke-width: calc(4px * var(--k)); stroke-linecap: round; vector-effect: non-scaling-stroke;
+          stroke-dasharray: 0.1 calc(13px * var(--k)); opacity: 0.95; }
+  .line.idle { stroke: var(--divider-color) !important; stroke-dasharray: none; stroke-width: 2px; opacity: 1; }
+  .line.fwd { animation: flow-fwd var(--dur, 2s) linear infinite; }
+  .line.rev { animation: flow-rev var(--dur, 2s) linear infinite; }
+  @keyframes flow-fwd { from { stroke-dashoffset: calc(13.1px * var(--k)); } to { stroke-dashoffset: 0; } }
+  @keyframes flow-rev { from { stroke-dashoffset: 0; } to { stroke-dashoffset: calc(13.1px * var(--k)); } }
+  @media (prefers-reduced-motion: reduce) { .line.fwd, .line.rev { animation: none; } }
+  .node { position: absolute; transform: translate(-50%, -50%); width: calc(92px * var(--k)); height: calc(92px * var(--k));
+          box-sizing: border-box; border: calc(3px * var(--k)) solid var(--c); border-radius: 50%;
+          background: var(--card-background-color, var(--ha-card-background, #fff));
+          display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+          line-height: 1.2; }
+  .node ha-icon { --mdc-icon-size: calc(22px * var(--k)); color: var(--c); }
+  .node .v { font-size: 1.05em; font-weight: 600; white-space: nowrap; }
+  .node .s { font-size: 0.72em; color: var(--secondary-text-color); white-space: nowrap; max-width: 92%;
+             overflow: hidden; text-overflow: ellipsis; }
+  .node.inv { border-radius: calc(18px * var(--k)); --c: var(--primary-text-color);
+              width: calc(100px * var(--k)); height: calc(84px * var(--k)); }
+  .node.off { opacity: 0.55; }
+  .cap { position: absolute; transform: translate(-50%, 0); margin-top: calc(50px * var(--k)); font-size: 0.8em;
+         color: var(--secondary-text-color); white-space: nowrap; }
+
+  .tiles { margin-top: calc(14px * var(--k)); display: grid; gap: calc(8px * var(--k));
+           grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
+  .tile { border: 1px solid var(--divider-color); border-left: calc(4px * var(--k)) solid var(--c); border-radius: calc(8px * var(--k));
+          padding: calc(8px * var(--k)) calc(10px * var(--k)); }
+  .tile h4 { margin: 0 0 calc(4px * var(--k)); font-size: 1em; font-weight: 600; display: flex; align-items: center; gap: calc(6px * var(--k)); }
+  .tile h4 ha-icon { --mdc-icon-size: calc(18px * var(--k)); color: var(--c); }
+  .row { display: flex; justify-content: space-between; gap: calc(10px * var(--k)); font-size: 0.88em; padding: 1px 0; }
+  .row[hidden] { display: none; }
+  .row .k { color: var(--secondary-text-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .row .val { font-weight: 500; text-align: right; white-space: nowrap; flex: none; }
+  .row.now .k, .row.now .val { color: var(--primary-color); font-weight: 600; }
+  .row .bad { color: ${COLORS.bad}; }
+  .missing { padding: calc(8px * var(--k)); color: var(--secondary-text-color); }
+`;
+
+// Detail tiles. A row is [label, fn(card) -> text | {text, bad} | null]; null hides the row.
+const join = (parts) => {
+  const p = parts.filter((x) => x !== null && x !== undefined);
+  return p.length ? p.join(" · ") : null;
+};
+const TILES = [
+  {
+    title: "Solar", icon: "mdi:solar-power-variant", color: COLORS.pv,
+    rows: [
+      ...[1, 2, 3, 4].map((n) => [`PV${n}`, (c) => join([c.fmt(`pv${n}_power`, "W"), c.fmt(`pv${n}_voltage`, 0, " V"), c.fmt(`pv${n}_current`, 1, " A")])]),
+      ["Today", (c) => c.fmt("today_production", 1, " kWh")],
+      ["Total", (c) => c.fmt("total_production", 0, " kWh")],
+    ],
+  },
+  {
+    title: "Grid", icon: "mdi:transmission-tower", color: COLORS.grid,
+    rows: [
+      ...[1, 2, 3].map((n) => [`L${n}`, (c) => join([c.fmt(`grid_l${n}_voltage`, 0, " V"), c.fmt(`grid_l${n}_power`, "W")])]),
+      ["Frequency", (c) => c.fmt("grid_frequency", 2, " Hz")],
+      ["Imported today", (c) => c.fmt("today_energy_import", 1, " kWh")],
+      ["Exported today", (c) => c.fmt("today_energy_export", 1, " kWh")],
+    ],
+  },
+  {
+    title: "Home", icon: "mdi:home-lightning-bolt", color: COLORS.home,
+    rows: [
+      ...[1, 2, 3].map((n) => [`L${n}`, (c) => c.fmt(`load_l${n}_power`, "W")]),
+      ["Backup output", (c) => c.fmt("load_ups_power", "W")],
+      ["Used today", (c) => c.fmt("today_load_consumption", 1, " kWh")],
+    ],
+  },
+  {
+    title: "Battery", icon: "mdi:battery-high", color: COLORS.battery,
+    rows: [
+      ["Charge · health", (c) => join([c.fmt("battery", 0, " %"), c.fmt("battery_soh", 0, " %")])],
+      ["Pack", (c) => join([c.fmt("battery_voltage", 1, " V"), c.fmt("battery_current", 1, " A")])],
+      ["Temperature", (c) => c.fmt("battery_temperature", 1, " °C")],
+      ["Charge limit", (c) => c.limit("charging")],
+      ["Discharge limit", (c) => c.limit("discharging")],
+      ["Charged today", (c) => c.fmt("today_battery_charge", 1, " kWh")],
+      ["Discharged today", (c) => c.fmt("today_battery_discharge", 1, " kWh")],
+    ],
+  },
+  {
+    title: "Inverter", icon: "mdi:sine-wave", color: "var(--primary-text-color)",
+    rows: [
+      ["State", (c) => join([c.text("device_state"), c.text("device_relay")])],
+      ["Temp. AC / DC", (c) => join([c.fmt("temperature", 1), c.fmt("dc_temperature", 1, " °C")])],
+      ["Losses", (c) => c.fmt("power_losses", "W")],
+      ["Mode", (c) => c.text("work_mode")],
+      ["Energy pattern", (c) => c.text("energy_pattern")],
+    ],
+  },
+  {
+    title: "Time of use", icon: "mdi:clock-outline", color: "var(--secondary-text-color)", programs: true,
+    rows: [
+      ["Schedule", (c) => c.text("time_of_use")],
+      ...[1, 2, 3, 4, 5, 6].map((n) => [(c) => c.programLabel(n), (c) => c.program(n), n]),
+    ],
+  },
+];
+
+class SolarmanInverterCard extends HTMLElement {
+  static getStubConfig() {
+    return {};
+  }
+
+  setConfig(config) {
+    this._config = config || {};
+    this._ids = null;
+    this._built = false;
+    if (this._hass) this._update();
+  }
+
+  set hass(hass) {
+    const first = !this._hass;
+    this._hass = hass;
+    if (!this._ids || this._stateCount !== Object.keys(hass.states).length) this._resolve();
+    // Re-render only when one of the entities this card uses has changed.
+    let changed = first || !this._built;
+    for (const id of this._used) {
+      if (this._seen.get(id) !== hass.states[id]) {
+        this._seen.set(id, hass.states[id]);
+        changed = true;
+      }
+    }
+    if (changed) this._update();
+  }
+
+  getCardSize() {
+    return this._config && this._config.details === false ? 7 : 12;
+  }
+
+  // ---- entity lookup ----------------------------------------------------
+  _resolve() {
+    const hass = this._hass;
+    const cfg = this._config || {};
+    this._stateCount = Object.keys(hass.states).length;
+    const reg = hass.entities || {};
+    let pool = Object.keys(hass.states).filter((id) => reg[id] && reg[id].platform === "solarman");
+    if (cfg.prefix) pool = pool.filter((id) => id.split(".")[1].includes(cfg.prefix));
+    // With several inverters and no prefix, use the device that owns the first PV power sensor.
+    const anchor = pool.find((id) => id.startsWith("sensor.") && id.endsWith("_pv_power"));
+    if (!cfg.prefix && anchor && reg[anchor].device_id) pool = pool.filter((id) => reg[id].device_id === reg[anchor].device_id);
+    const ids = {};
+    for (const [key, domain] of Object.entries(KEYS)) {
+      const hits = pool.filter((id) => id.startsWith(domain + ".") && id.endsWith("_" + key));
+      hits.sort((a, b) => a.length - b.length);
+      if (hits.length) ids[key] = hits[0];
+    }
+    Object.assign(ids, cfg.entities || {});
+    this._ids = ids;
+    this._used = new Set(Object.values(ids));
+    this._seen = new Map();
+  }
+
+  _state(key) {
+    const id = this._ids[key];
+    return id ? this._hass.states[id] : undefined;
+  }
+
+  num(key) {
+    const st = this._state(key);
+    if (!st || BAD_STATES.has(String(st.state).toLowerCase())) return null;
+    const v = Number(st.state);
+    return Number.isFinite(v) ? v : null;
+  }
+
+  text(key) {
+    const st = this._state(key);
+    return !st || BAD_STATES.has(String(st.state).toLowerCase()) ? null : String(st.state);
+  }
+
+  fmt(key, digits, unit = "") {
+    const v = this.num(key);
+    if (v === null) return null;
+    return digits === "W" ? power(v) : `${fix(v, digits)}${unit}`;
+  }
+
+  // BMS current limits: own sensors if the definition file has them, else attributes of the Battery sensor.
+  limit(kind) {
+    let v = this.num(`battery_bms_${kind}_current_limit`);
+    if (v === null) {
+      const st = this._state("battery");
+      const raw = st && st.attributes[kind === "charging" ? "BMS Charging Current" : "BMS Discharging Current"];
+      v = raw === undefined || raw === null || !Number.isFinite(Number(raw)) ? null : Number(raw);
+    }
+    if (v === null) return null;
+    return v <= 0 ? { text: "0 A · blocked", bad: true } : `${fix(v, 0)} A`;
+  }
+
+  _programMinutes(n) {
+    const t = this.text(`program_${n}_time`);
+    const m = t && /^(\d{1,2}):(\d{2})/.exec(t);
+    return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+  }
+
+  programLabel(n) {
+    const t = this.text(`program_${n}_time`);
+    return t ? t.slice(0, 5) : null;
+  }
+
+  program(n) {
+    if (this._programMinutes(n) === null) return null;
+    return join([this.fmt(`program_${n}_soc`, 0, " %"), this.text(`program_${n}_charging`)]);
+  }
+
+  _activeProgram() {
+    const now = new Date();
+    const cur = now.getHours() * 60 + now.getMinutes();
+    let best = null;
+    let last = null;
+    for (let n = 1; n <= 6; n++) {
+      const m = this._programMinutes(n);
+      if (m === null) continue;
+      if (last === null || m >= last.m) last = { n, m };
+      if (m <= cur && (best === null || m >= best.m)) best = { n, m };
+    }
+    return best ? best.n : last ? last.n : null; // before the first slot the last one is still running
+  }
+
+  // ---- rendering --------------------------------------------------------
+  _build() {
+    if (!this.shadowRoot) this.attachShadow({ mode: "open" });
+    const cfg = this._config || {};
+    const node = (cls, x, y, icon, color) =>
+      `<div class="node ${cls}" data-node="${cls}" style="left:${x}%;top:${y}%;--c:${color}">
+         <ha-icon icon="${icon}"></ha-icon><div class="v" data-f="${cls}.v"></div><div class="s" data-f="${cls}.s"></div></div>`;
+    const tiles = cfg.details === false ? "" : `<div class="tiles">${TILES.map(
+      (t, ti) => `<div class="tile" style="--c:${t.color}"><h4><ha-icon icon="${t.icon}"></ha-icon>${t.title}</h4>${t.rows
+        .map((r, ri) => `<div class="row" data-row="${ti}.${ri}"><span class="k">${typeof r[0] === "string" ? esc(r[0]) : ""}</span><span class="val"></span></div>`)
+        .join("")}</div>`
+    ).join("")}</div>`;
+    this.shadowRoot.innerHTML = `<style>${STYLE}</style>
+      <ha-card>
+        <div class="head">
+          <div class="title">${esc(cfg.title || "Inverter")}</div>
+          <span class="chip" data-chip="state"><ha-icon icon="mdi:sine-wave"></ha-icon><span></span></span>
+          <span class="chip" data-chip="mode"><ha-icon icon="mdi:cog-outline"></ha-icon><span></span></span>
+          <span class="chip" data-chip="alarm"><ha-icon icon="mdi:check-circle"></ha-icon><span></span></span>
+        </div>
+        <div class="flow">
+          <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+            <path class="line idle" data-line="pv" d="M50 13 L50 50" stroke="${COLORS.pv}"></path>
+            <path class="line idle" data-line="grid" d="M14 50 L50 50" stroke="${COLORS.grid}"></path>
+            <path class="line idle" data-line="battery" d="M86 50 L50 50" stroke="${COLORS.battery}"></path>
+            <path class="line idle" data-line="home" d="M50 50 L50 87" stroke="${COLORS.home}"></path>
+          </svg>
+          ${node("pv", 50, 13, "mdi:solar-power-variant", COLORS.pv)}
+          ${node("grid", 14, 50, "mdi:transmission-tower", COLORS.grid)}
+          ${node("battery", 86, 50, "mdi:battery-high", COLORS.battery)}
+          ${node("home", 50, 87, "mdi:home-lightning-bolt", COLORS.home)}
+          ${node("inv", 50, 50, "mdi:sine-wave", "var(--primary-text-color)")}
+          <div class="cap" data-f="grid.cap" style="left:14%;top:50%"></div>
+          <div class="cap" data-f="battery.cap" style="left:86%;top:50%"></div>
+        </div>
+        ${tiles}
+        <div class="missing" data-missing hidden></div>
+      </ha-card>`;
+    const root = this.shadowRoot;
+    this._el = {
+      f: Object.fromEntries([...root.querySelectorAll("[data-f]")].map((e) => [e.dataset.f, e])),
+      line: Object.fromEntries([...root.querySelectorAll("[data-line]")].map((e) => [e.dataset.line, e])),
+      node: Object.fromEntries([...root.querySelectorAll("[data-node]")].map((e) => [e.dataset.node, e])),
+      chip: Object.fromEntries([...root.querySelectorAll("[data-chip]")].map((e) => [e.dataset.chip, e])),
+      row: Object.fromEntries([...root.querySelectorAll("[data-row]")].map((e) => [e.dataset.row, e])),
+      missing: root.querySelector("[data-missing]"),
+    };
+    this._built = true;
+  }
+
+  _set(el, text) {
+    const t = text === null || text === undefined ? "" : String(text);
+    if (el.textContent !== t) el.textContent = t;
+  }
+
+  // dir: +1 animates along the drawn path, -1 against it, 0 idle
+  _line(name, watts, dir) {
+    const el = this._el.line[name];
+    const active = watts !== null && Math.abs(watts) >= IDLE_W && dir !== 0;
+    const cls = !active ? "line idle" : dir > 0 ? "line fwd" : "line rev";
+    if (el.getAttribute("class") !== cls) el.setAttribute("class", cls);
+    if (active) {
+      // faster dots for more power: 50 W -> 3.5 s per step, 5 kW -> 1.3 s
+      const dur = clamp(3.5 - 1.1 * Math.log10(Math.max(Math.abs(watts), 50) / 50), 0.6, 3.5).toFixed(1) + "s";
+      if (el.style.getPropertyValue("--dur") !== dur) el.style.setProperty("--dur", dur);
+    }
+  }
+
+  _update() {
+    if (!this._hass || !this._config) return;
+    if (!this._built) this._build();
+    const cfg = this._config;
+    this.style.setProperty("--k", String(clamp(Number(cfg.scale || 1.1) || 1.1, 0.5, 3)));
+    const el = this._el;
+
+    if (!Object.keys(this._ids).length) {
+      el.missing.hidden = false;
+      el.missing.innerHTML = "No Solarman inverter entities found. Install the Solarman integration, or set <code>prefix</code> or <code>entities</code> in the card.";
+    } else {
+      el.missing.hidden = true;
+    }
+
+    const pv = this.num("pv_power");
+    const grid = this.num("grid_power"); // + import, - export
+    const batt = this.num("battery_power"); // + discharge, - charge
+    const load = this.num("load_power");
+    const soc = this.num("battery");
+
+    // nodes
+    this._set(el.f["pv.v"], power(pv));
+    this._set(el.f["pv.s"], "Solar");
+    this._set(el.f["grid.v"], grid === null ? "–" : power(Math.abs(grid)));
+    this._set(el.f["grid.s"], "Grid");
+    this._set(el.f["grid.cap"], grid === null ? "" : Math.abs(grid) < IDLE_W ? "Idle" : grid > 0 ? "Importing" : "Exporting");
+    this._set(el.f["battery.v"], batt === null ? "–" : power(Math.abs(batt)));
+    this._set(el.f["battery.s"], soc === null ? "Battery" : `${fix(soc, 0)} %`);
+    this._set(el.f["battery.cap"], batt === null ? "" : Math.abs(batt) < IDLE_W ? "Idle" : batt > 0 ? "Discharging" : "Charging");
+    this._set(el.f["home.v"], power(load));
+    this._set(el.f["home.s"], "Home");
+    this._set(el.f["inv.v"], this.text("device_state") || "Inverter");
+    this._set(el.f["inv.s"], this.fmt("temperature", 0, " °C") || "");
+    el.node.pv.classList.toggle("off", pv === null || pv < IDLE_W);
+    el.node.grid.classList.toggle("off", grid === null);
+    el.node.battery.classList.toggle("off", batt === null);
+
+    // flows (paths are drawn: pv->inv, grid->inv, battery->inv, inv->home)
+    this._line("pv", pv, pv !== null && pv > 0 ? 1 : 0);
+    this._line("grid", grid, grid === null ? 0 : grid > 0 ? 1 : -1);
+    this._line("battery", batt, batt === null ? 0 : batt > 0 ? 1 : -1);
+    this._line("home", load, load !== null && load > 0 ? 1 : 0);
+
+    // chips
+    const state = this.text("device_state");
+    el.chip.state.hidden = !state;
+    this._set(el.chip.state.lastElementChild, state);
+    const mode = this.text("work_mode");
+    el.chip.mode.hidden = !mode;
+    this._set(el.chip.mode.lastElementChild, mode);
+    const problems = [];
+    for (const key of ["device_alarm", "device_fault"]) {
+      const t = this.text(key);
+      if (t && t.toUpperCase() !== "OK") problems.push(t);
+    }
+    for (const [key, label] of [["battery_alarm", "Battery alarm"], ["battery_fault", "Battery fault"]]) {
+      if (this.text(key) === "on") problems.push(label);
+    }
+    el.chip.alarm.classList.toggle("alarm", problems.length > 0);
+    const icon = el.chip.alarm.firstElementChild;
+    const wanted = problems.length ? "mdi:alert" : "mdi:check-circle";
+    if (icon.getAttribute("icon") !== wanted) icon.setAttribute("icon", wanted);
+    icon.style.color = problems.length ? "" : COLORS.ok;
+    this._set(el.chip.alarm.lastElementChild, problems.length ? problems.join(", ") : "No alarms");
+
+    // detail tiles
+    if (cfg.details !== false) {
+      const active = this._activeProgram();
+      TILES.forEach((t, ti) =>
+        t.rows.forEach((r, ri) => {
+          const row = el.row[`${ti}.${ri}`];
+          const res = r[1](this);
+          const hide = res === null || res === undefined;
+          if (row.hidden !== hide) row.hidden = hide;
+          if (hide) return;
+          if (typeof r[0] === "function") this._set(row.firstElementChild, r[0](this));
+          const val = row.lastElementChild;
+          const bad = typeof res === "object" && !!res.bad;
+          this._set(val, typeof res === "object" ? res.text : res);
+          val.classList.toggle("bad", bad);
+          if (t.programs) row.classList.toggle("now", r[2] !== undefined && r[2] === active);
+        })
+      );
+    }
+  }
+}
+
+if (!customElements.get("solarman-inverter-card")) {
+  customElements.define("solarman-inverter-card", SolarmanInverterCard);
+  window.customCards = window.customCards || [];
+  window.customCards.push({
+    type: "solarman-inverter-card",
+    name: "Solarman inverter",
+    description: "Animated energy flow between solar, grid, battery and home, with inverter details.",
+    preview: true,
+  });
+}
