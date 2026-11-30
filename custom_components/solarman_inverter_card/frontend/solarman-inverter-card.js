@@ -22,9 +22,10 @@ const COLORS = {
   ok: "var(--success-color, #43a047)",
 };
 const IDLE_W = 20; // below this a flow is drawn as idle
-// Battery icon by state of charge: low up to 25 %, medium up to 65 %, high above.
+// Battery icon by state of charge, in five levels of 20 %.
 const batteryIcon = (soc) =>
-  soc === null ? "mdi:battery-unknown" : soc <= 25 ? "mdi:battery-low" : soc <= 65 ? "mdi:battery-medium" : "mdi:battery-high";
+  soc === null ? "mdi:battery-unknown"
+  : soc <= 20 ? "mdi:battery-20" : soc <= 40 ? "mdi:battery-40" : soc <= 60 ? "mdi:battery-60" : soc <= 80 ? "mdi:battery-80" : "mdi:battery";
 const BAD_STATES = new Set(["unavailable", "unknown", "none", ""]);
 
 const esc = (v) =>
