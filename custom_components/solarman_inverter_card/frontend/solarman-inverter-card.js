@@ -8,6 +8,7 @@
  *   prefix: inverter_deye    # optional, only needed with more than one inverter
  *   scale: 1.1               # optional size factor (default 1.1)
  *   details: true            # optional, false hides the detail tiles
+ *   language: pl             # optional: en or pl (default: Home Assistant's language)
  *   entities:                # optional overrides, key: entity_id
  *     pv_power: sensor.my_pv_power
  *
@@ -29,6 +30,24 @@ const batteryIcon = (soc) =>
   soc === null ? "mdi:battery-unknown"
   : soc <= 20 ? "mdi:battery-20" : soc <= 40 ? "mdi:battery-40" : soc <= 60 ? "mdi:battery-60" : soc <= 80 ? "mdi:battery-80" : "mdi:battery";
 const BAD_STATES = new Set(["unavailable", "unknown", "none", ""]);
+
+// Polish texts, keyed by the English text used in the code. The card follows Home Assistant's
+// language (or `language:` in the card). Values that come from the Solarman integration itself
+// (states such as "Normal" or "Zero Export To CT") are shown as that integration provides them.
+const TEXTS = {
+  pl: {
+    Inverter: "Falownik", Solar: "Fotowoltaika", Grid: "Sieć", Home: "Dom", Battery: "Magazyn", "Time of use": "Harmonogram",
+    Today: "Dziś", Total: "Łącznie", Frequency: "Częstotliwość", "Imported today": "Pobrano dziś", "Exported today": "Oddano dziś",
+    "Backup output": "Wyjście awaryjne", Sources: "Źródła", "Used today": "Zużyto dziś", "SOC · health": "SOC · kondycja", Pack: "Pakiet",
+    Temperature: "Temperatura", "Charge limit": "Limit ładowania", "Discharge limit": "Limit rozładowania",
+    "Charged today": "Naładowano dziś", "Discharged today": "Rozładowano dziś", State: "Stan", Losses: "Straty", Mode: "Tryb",
+    "Energy pattern": "Priorytet", Schedule: "Dni", blocked: "zablokowane", Idle: "Bezczynność", Importing: "Pobór",
+    Exporting: "Oddawanie", Charging: "Ładowanie", Discharging: "Rozładowanie", "No alarms": "Brak alarmów",
+    "Battery alarm": "Alarm magazynu", "Battery fault": "Usterka magazynu",
+    "No Solarman inverter entities found. Install the Solarman integration, or set <code>prefix</code> or <code>entities</code> in the card.":
+      "Nie znaleziono encji falownika z integracji Solarman. Zainstaluj integrację Solarman albo ustaw <code>prefix</code> lub <code>entities</code> w karcie.",
+  },
+};
 
 const esc = (v) =>
   String(v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -248,6 +267,12 @@ class SolarmanInverterCard extends HTMLElement {
     this._seen = new Map();
   }
 
+  // translate a text of this card; unknown texts and other languages fall back to English
+  tr(text) {
+    const table = TEXTS[this._lang];
+    return (table && table[text]) || text;
+  }
+
   _state(key) {
     const id = this._ids[key];
     return id ? this._hass.states[id] : undefined;
@@ -280,7 +305,7 @@ class SolarmanInverterCard extends HTMLElement {
       v = raw === undefined || raw === null || !Number.isFinite(Number(raw)) ? null : Number(raw);
     }
     if (v === null) return null;
-    return v <= 0 ? { text: "0 A · blocked", bad: true } : `${fix(v, 0)} A`;
+    return v <= 0 ? { text: `0 A · ${this.tr("blocked")}`, bad: true } : `${fix(v, 0)} A`;
   }
 
   // Shares of the given sources in what is flowing right now. A source counts only while it
@@ -303,7 +328,7 @@ class SolarmanInverterCard extends HTMLElement {
 
   sourcesText() {
     const src = this.sources();
-    return src.length ? src.map((p) => `${p.name.toLowerCase()} ${fix(p.share * 100, 0)} %`).join(" · ") : null;
+    return src.length ? src.map((p) => `${this.tr(p.name).toLowerCase()} ${fix(p.share * 100, 0)} %`).join(" · ") : null;
   }
 
   // Compact, colour-coded shares for the Home tile (the full text is the tooltip).
@@ -358,14 +383,14 @@ class SolarmanInverterCard extends HTMLElement {
         .map(([name, color]) => `<path class="line mix off" data-mix="${line}:${name}" d="${d}" stroke="${color}"></path>`)
         .join("");
     const tiles = cfg.details === false ? "" : `<div class="tiles">${TILES.map(
-      (t, ti) => `<div class="tile" data-tile="${t.title}" style="--c:${t.color}"><h4><ha-icon icon="${t.icon}" data-tileicon="${t.title}"></ha-icon>${t.title}</h4>${t.rows
-        .map((r, ri) => `<div class="row" data-row="${ti}.${ri}"><span class="k">${typeof r[0] === "string" ? esc(r[0]) : ""}</span><span class="val"></span></div>`)
+      (t, ti) => `<div class="tile" data-tile="${t.title}" style="--c:${t.color}"><h4><ha-icon icon="${t.icon}" data-tileicon="${t.title}"></ha-icon>${esc(this.tr(t.title))}</h4>${t.rows
+        .map((r, ri) => `<div class="row" data-row="${ti}.${ri}"><span class="k">${typeof r[0] === "string" ? esc(this.tr(r[0])) : ""}</span><span class="val"></span></div>`)
         .join("")}</div>`
     ).join("")}</div>`;
     this.shadowRoot.innerHTML = `<style>${STYLE}</style>
       <ha-card>
         <div class="head">
-          <div class="title">${esc(cfg.title || "Inverter")}</div>
+          <div class="title">${esc(cfg.title || this.tr("Inverter"))}</div>
           <span class="chip" data-chip="state"><ha-icon icon="mdi:sine-wave"></ha-icon><span></span></span>
           <span class="chip" data-chip="mode"><ha-icon icon="mdi:cog-outline"></ha-icon><span></span></span>
           <span class="chip" data-chip="alarm"><ha-icon icon="mdi:check-circle"></ha-icon><span></span></span>
@@ -505,15 +530,20 @@ class SolarmanInverterCard extends HTMLElement {
 
   _update() {
     if (!this._hass || !this._config) return;
-    if (!this._built) this._build();
     const cfg = this._config;
+    const lang = String(cfg.language || (this._hass.locale && this._hass.locale.language) || this._hass.language || "en").slice(0, 2);
+    if (lang !== this._lang) {
+      this._lang = lang; // labels are part of the skeleton: rebuild when the language changes
+      this._built = false;
+    }
+    if (!this._built) this._build();
     this._k = clamp(Number(cfg.scale || 1.1) || 1.1, 0.5, 3);
     this.style.setProperty("--k", String(this._k));
     const el = this._el;
 
     if (!Object.keys(this._ids).length) {
       el.missing.hidden = false;
-      el.missing.innerHTML = "No Solarman inverter entities found. Install the Solarman integration, or set <code>prefix</code> or <code>entities</code> in the card.";
+      el.missing.innerHTML = this.tr("No Solarman inverter entities found. Install the Solarman integration, or set <code>prefix</code> or <code>entities</code> in the card.");
     } else {
       el.missing.hidden = true;
     }
@@ -526,18 +556,18 @@ class SolarmanInverterCard extends HTMLElement {
 
     // nodes
     this._set(el.f["pv.v"], power(pv));
-    this._set(el.f["pv.s"], "Solar");
+    this._set(el.f["pv.s"], this.tr("Solar"));
     this._set(el.f["grid.v"], grid === null ? "–" : power(Math.abs(grid)));
-    this._set(el.f["grid.s"], "Grid");
-    this._set(el.f["grid.cap"], grid === null ? "" : Math.abs(grid) < IDLE_W ? "Idle" : grid > 0 ? "Importing" : "Exporting");
+    this._set(el.f["grid.s"], this.tr("Grid"));
+    this._set(el.f["grid.cap"], grid === null ? "" : this.tr(Math.abs(grid) < IDLE_W ? "Idle" : grid > 0 ? "Importing" : "Exporting"));
     this._set(el.f["battery.v"], batt === null ? "–" : power(Math.abs(batt)));
-    this._set(el.f["battery.s"], soc === null ? "Battery" : `${fix(soc, 0)} %`);
+    this._set(el.f["battery.s"], soc === null ? this.tr("Battery") : `${fix(soc, 0)} %`);
     const bicon = batteryIcon(soc);
     for (const i of el.batteryIcons) if (i.getAttribute("icon") !== bicon) i.setAttribute("icon", bicon);
-    this._set(el.f["battery.cap"], batt === null ? "" : Math.abs(batt) < IDLE_W ? "Idle" : batt > 0 ? "Discharging" : "Charging");
+    this._set(el.f["battery.cap"], batt === null ? "" : this.tr(Math.abs(batt) < IDLE_W ? "Idle" : batt > 0 ? "Discharging" : "Charging"));
     this._set(el.f["home.v"], power(load));
-    this._set(el.f["home.s"], "Home");
-    this._set(el.f["inv.v"], this.text("device_state") || "Inverter");
+    this._set(el.f["home.s"], this.tr("Home"));
+    this._set(el.f["inv.v"], this.text("device_state") || this.tr("Inverter"));
     this._set(el.f["inv.s"], this.fmt("temperature", 0, " °C") || "");
     // home ring, clockwise from the top: solar, grid, battery
     let at = 0;
@@ -594,14 +624,14 @@ class SolarmanInverterCard extends HTMLElement {
       if (t && t.toUpperCase() !== "OK") problems.push(t);
     }
     for (const [key, label] of [["battery_alarm", "Battery alarm"], ["battery_fault", "Battery fault"]]) {
-      if (this.text(key) === "on") problems.push(label);
+      if (this.text(key) === "on") problems.push(this.tr(label));
     }
     el.chip.alarm.classList.toggle("alarm", problems.length > 0);
     const icon = el.chip.alarm.firstElementChild;
     const wanted = problems.length ? "mdi:alert" : "mdi:check-circle";
     if (icon.getAttribute("icon") !== wanted) icon.setAttribute("icon", wanted);
     icon.style.color = problems.length ? "" : COLORS.ok;
-    this._set(el.chip.alarm.lastElementChild, problems.length ? problems.join(", ") : "No alarms");
+    this._set(el.chip.alarm.lastElementChild, problems.length ? problems.join(", ") : this.tr("No alarms"));
 
     // detail tiles
     if (cfg.details !== false) {

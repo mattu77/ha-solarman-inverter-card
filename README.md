@@ -45,6 +45,7 @@ All optional.
 | `title` | `Inverter` | Card title |
 | `scale` | `1.1` | Size of text and graphics |
 | `details` | `true` | `false` shows only the flow diagram |
+| `language` | Home Assistant's | `en` or `pl`. Texts coming from the Solarman integration itself (states such as "Normal") are shown as it provides them |
 | `prefix` | – | Part of the entity ids of the inverter to show, e.g. `inverter_deye`; only needed with more than one Solarman inverter |
 | `entities` | – | Override single entities, e.g. `pv_power: sensor.my_pv_power` |
 
