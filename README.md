@@ -59,7 +59,10 @@ All optional.
   home is coloured by where the power comes from at that moment: solar
   (yellow), grid (blue) and battery (green), each in proportion to its share. The
   dots flowing to home are coloured the same way: with three equal sources
-  every third dot has the same colour.
+  every third dot has the same colour. The same rule applies to the battery
+  while it charges (yellow and blue for solar and grid; plain green while
+  discharging) and to the grid while exporting (yellow and green for solar
+  and battery; plain blue while importing).
 * **Header** – inverter state, work mode and an alarm badge that turns red
   with the alarm or fault text (inverter alarm, inverter fault, battery alarm,
   battery fault).

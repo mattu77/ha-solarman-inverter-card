@@ -22,7 +22,8 @@ const COLORS = {
   ok: "var(--success-color, #43a047)",
 };
 const IDLE_W = 20; // below this a flow is drawn as idle
-const HOME_SLOTS = 12; // dots in the repeating colour pattern towards home (divides by 2, 3, 4 and 6)
+const MIX_SLOTS = 12; // dots in the repeating colour pattern of a mixed flow (divides by 2, 3, 4 and 6)
+const SOURCE_COLORS = { Solar: COLORS.pv, Grid: COLORS.grid, Battery: COLORS.battery };
 // Battery icon by state of charge, in five levels of 20 %.
 const batteryIcon = (soc) =>
   soc === null ? "mdi:battery-unknown"
@@ -82,12 +83,15 @@ const STYLE = `
   .line.rev { animation: flow-rev var(--dur, 2s) linear infinite; }
   @keyframes flow-fwd { from { stroke-dashoffset: calc(13.1px * var(--k)); } to { stroke-dashoffset: 0; } }
   @keyframes flow-rev { from { stroke-dashoffset: 0; } to { stroke-dashoffset: calc(13.1px * var(--k)); } }
-  /* inverter -> home: one path per source, each drawing only its own dots of a shared repeating pattern */
+  /* mixed flows (to home, into the battery, out to the grid): one path per source, each drawing
+     only its own dots of a shared repeating pattern */
   .line.off { display: none; }
-  .line.hsrc { stroke-dashoffset: var(--shift, 0px); }
-  .line.hsrc.fwd { animation: flow-home var(--dur, 12s) linear infinite; }
-  @keyframes flow-home { from { stroke-dashoffset: calc(var(--period) + var(--shift)); } to { stroke-dashoffset: var(--shift); } }
-  @media (prefers-reduced-motion: reduce) { .line.fwd, .line.rev, .line.hsrc.fwd { animation: none; } }
+  .line.mix { stroke-dashoffset: var(--shift, 0px); }
+  .line.mix.fwd { animation: flow-mix-fwd var(--dur, 12s) linear infinite; }
+  .line.mix.rev { animation: flow-mix-rev var(--dur, 12s) linear infinite; }
+  @keyframes flow-mix-fwd { from { stroke-dashoffset: calc(var(--period) + var(--shift)); } to { stroke-dashoffset: var(--shift); } }
+  @keyframes flow-mix-rev { from { stroke-dashoffset: var(--shift); } to { stroke-dashoffset: calc(var(--period) + var(--shift)); } }
+  @media (prefers-reduced-motion: reduce) { .line.fwd, .line.rev, .line.mix.fwd, .line.mix.rev { animation: none; } }
   .node { position: absolute; transform: translate(-50%, -50%); width: calc(92px * var(--k)); height: calc(92px * var(--k));
           box-sizing: border-box; border: calc(3px * var(--k)) solid var(--c); border-radius: 50%;
           background: var(--card-background-color, var(--ha-card-background, #fff));
@@ -274,15 +278,22 @@ class SolarmanInverterCard extends HTMLElement {
     return v <= 0 ? { text: "0 A · blocked", bad: true } : `${fix(v, 0)} A`;
   }
 
-  // Where the power in the house comes from right now: shares of solar, grid import and battery discharge.
+  // Shares of the given sources in what is flowing right now. A source counts only while it
+  // delivers power: solar production, grid import, battery discharge.
+  _mix(names) {
+    const watts = {
+      Solar: Math.max(0, this.num("pv_power") || 0),
+      Grid: Math.max(0, this.num("grid_power") || 0),
+      Battery: Math.max(0, this.num("battery_power") || 0),
+    };
+    const parts = names.map((n) => [n, watts[n]]).filter((p) => p[1] >= IDLE_W);
+    const total = parts.reduce((a, p) => a + p[1], 0);
+    return total > 0 ? parts.map(([name, w]) => ({ name, color: SOURCE_COLORS[name], share: w / total })) : [];
+  }
+
+  // Where the power in the house comes from.
   sources() {
-    const parts = [
-      ["Solar", COLORS.pv, Math.max(0, this.num("pv_power") || 0)],
-      ["Grid", COLORS.grid, Math.max(0, this.num("grid_power") || 0)],
-      ["Battery", COLORS.battery, Math.max(0, this.num("battery_power") || 0)],
-    ].filter((p) => p[2] >= IDLE_W);
-    const total = parts.reduce((a, p) => a + p[2], 0);
-    return total > 0 ? parts.map(([name, color, w]) => ({ name, color, share: w / total })) : [];
+    return this._mix(["Solar", "Grid", "Battery"]);
   }
 
   sourcesText() {
@@ -327,6 +338,10 @@ class SolarmanInverterCard extends HTMLElement {
     const node = (cls, x, y, icon, color) =>
       `<div class="node ${cls}" data-node="${cls}" style="left:${x}%;top:${y}%;--c:${color}">
          <ha-icon icon="${icon}"></ha-icon><div class="v" data-f="${cls}.v"></div><div class="s" data-f="${cls}.s"></div></div>`;
+    const mixPaths = (line, d) =>
+      Object.entries(SOURCE_COLORS)
+        .map(([name, color]) => `<path class="line mix off" data-mix="${line}:${name}" d="${d}" stroke="${color}"></path>`)
+        .join("");
     const tiles = cfg.details === false ? "" : `<div class="tiles">${TILES.map(
       (t, ti) => `<div class="tile" style="--c:${t.color}"><h4><ha-icon icon="${t.icon}" data-tileicon="${t.title}"></ha-icon>${t.title}</h4>${t.rows
         .map((r, ri) => `<div class="row" data-row="${ti}.${ri}"><span class="k">${typeof r[0] === "string" ? esc(r[0]) : ""}</span><span class="val"></span></div>`)
@@ -346,9 +361,9 @@ class SolarmanInverterCard extends HTMLElement {
             <path class="line idle" data-line="grid" d="M14 50 L50 50" stroke="${COLORS.grid}"></path>
             <path class="line idle" data-line="battery" d="M50 87 L50 50" stroke="${COLORS.battery}"></path>
             <path class="line idle" data-line="home" d="M50 50 L86 50" stroke="var(--primary-text-color)"></path>
-            <path class="line hsrc off" data-homesrc="Solar" d="M50 50 L86 50" stroke="${COLORS.pv}"></path>
-            <path class="line hsrc off" data-homesrc="Grid" d="M50 50 L86 50" stroke="${COLORS.grid}"></path>
-            <path class="line hsrc off" data-homesrc="Battery" d="M50 50 L86 50" stroke="${COLORS.battery}"></path>
+            ${mixPaths("grid", "M14 50 L50 50")}
+            ${mixPaths("battery", "M50 87 L50 50")}
+            ${mixPaths("home", "M50 50 L86 50")}
           </svg>
           ${node("pv", 50, 13, "mdi:solar-power-variant", COLORS.pv)}
           ${node("grid", 14, 50, "mdi:transmission-tower", COLORS.grid)}
@@ -369,11 +384,15 @@ class SolarmanInverterCard extends HTMLElement {
       chip: Object.fromEntries([...root.querySelectorAll("[data-chip]")].map((e) => [e.dataset.chip, e])),
       row: Object.fromEntries([...root.querySelectorAll("[data-row]")].map((e) => [e.dataset.row, e])),
       missing: root.querySelector("[data-missing]"),
-      homeSrc: Object.fromEntries([...root.querySelectorAll("[data-homesrc]")].map((e) => [e.dataset.homesrc, e])),
+      mix: {},
       flow: root.querySelector(".flow"),
       batteryIcons: [root.querySelector('[data-node="battery"] ha-icon'), root.querySelector('[data-tileicon="Battery"]')].filter(Boolean),
     };
-    this._homeSig = "";
+    for (const e of root.querySelectorAll("[data-mix]")) {
+      const [line, name] = e.dataset.mix.split(":");
+      (this._el.mix[line] = this._el.mix[line] || {})[name] = e;
+    }
+    this._mixSig = {};
     this._built = true;
   }
 
@@ -399,21 +418,21 @@ class SolarmanInverterCard extends HTMLElement {
     }
   }
 
-  // Dots towards home coloured by source. A repeating pattern of HOME_SLOTS dots is shared out
+  // Dots of a mixed flow coloured by source. A repeating pattern of MIX_SLOTS dots is shared out
   // between the sources in proportion to their share and interleaved (1/3 each -> every third
-  // dot has the same colour). Returns false when there is nothing to show this way.
-  _homeDots(load) {
-    const paths = this._el.homeSrc;
-    const src = this.sources();
-    if (load === null || load < IDLE_W || !src.length) {
-      if (this._homeSig !== "") {
-        Object.values(paths).forEach((p) => p.setAttribute("class", "line hsrc off"));
-        this._homeSig = "";
+  // dot has the same colour). dir: +1 along the drawn path, -1 against it.
+  // Returns false when the flow is not shown this way (idle, or no source).
+  _mixDots(line, watts, src, dir) {
+    const paths = this._el.mix[line];
+    if (watts === null || Math.abs(watts) < IDLE_W || !src.length || !dir) {
+      if (this._mixSig[line]) {
+        Object.values(paths).forEach((p) => p.setAttribute("class", "line mix off"));
+        this._mixSig[line] = "";
       }
       return false;
     }
-    const P = HOME_SLOTS;
-    const step = 13 * this._k; // px between dots, same as the other lines
+    const P = MIX_SLOTS;
+    const step = 13 * this._k; // px between dots, same as the plain lines
     // dots per source: largest-remainder rounding of share * P
     const exact = src.map((p) => p.share * P);
     const counts = exact.map(Math.floor);
@@ -432,11 +451,11 @@ class SolarmanInverterCard extends HTMLElement {
       order.push(best);
       given[best]++;
     }
-    const seconds = this._stepSeconds(load);
-    const sig = order.map((j) => src[j].name[0]).join("") + "|" + seconds + "|" + step;
-    if (sig === this._homeSig) return true;
-    this._homeSig = sig;
-    Object.values(paths).forEach((p) => p.setAttribute("class", "line hsrc off"));
+    const seconds = this._stepSeconds(watts);
+    const sig = order.map((j) => src[j].name[0]).join("") + "|" + seconds + "|" + step + "|" + dir;
+    if (sig === this._mixSig[line]) return true;
+    this._mixSig[line] = sig;
+    Object.values(paths).forEach((p) => p.setAttribute("class", "line mix off"));
     const used = [];
     src.forEach((source, j) => {
       const slots = order.map((o, i) => (o === j ? i : -1)).filter((i) => i >= 0);
@@ -454,8 +473,18 @@ class SolarmanInverterCard extends HTMLElement {
       used.push(path);
     });
     void this._el.flow.offsetWidth; // restart the animations together so the colours stay in step
-    used.forEach((p) => p.setAttribute("class", "line hsrc fwd"));
+    used.forEach((p) => p.setAttribute("class", dir > 0 ? "line mix fwd" : "line mix rev"));
     return true;
+  }
+
+  // A flow that is either plain (one colour) or, when `src` is given, coloured by source.
+  _flow(line, watts, dir, src) {
+    if (this._mixDots(line, watts, src || [], dir)) {
+      const base = this._el.line[line];
+      if (base.getAttribute("class") !== "line off") base.setAttribute("class", "line off");
+    } else {
+      this._line(line, watts, dir);
+    }
   }
 
   _update() {
@@ -513,14 +542,12 @@ class SolarmanInverterCard extends HTMLElement {
 
     // flows (paths are drawn: pv->inv, grid->inv, battery->inv, inv->home)
     this._line("pv", pv, pv !== null && pv > 0 ? 1 : 0);
-    this._line("grid", grid, grid === null ? 0 : grid > 0 ? 1 : -1);
-    this._line("battery", batt, batt === null ? 0 : batt > 0 ? 1 : -1);
-    if (this._homeDots(load)) {
-      const base = el.line.home;
-      if (base.getAttribute("class") !== "line off") base.setAttribute("class", "line off");
-    } else {
-      this._line("home", load, load !== null && load > 0 ? 1 : 0);
-    }
+    // grid: plain blue while importing; exported power is coloured by solar / battery share
+    this._flow("grid", grid, grid === null ? 0 : grid > 0 ? 1 : -1, grid !== null && grid < 0 ? this._mix(["Solar", "Battery"]) : null);
+    // battery: plain green while discharging; charging power is coloured by solar / grid share
+    this._flow("battery", batt, batt === null ? 0 : batt > 0 ? 1 : -1, batt !== null && batt < 0 ? this._mix(["Solar", "Grid"]) : null);
+    // home: always coloured by solar / grid / battery share
+    this._flow("home", load, load !== null && load > 0 ? 1 : 0, this.sources());
 
     // chips
     const state = this.text("device_state");
