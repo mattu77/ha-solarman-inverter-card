@@ -339,7 +339,7 @@ class SolarmanInverterCard extends HTMLElement {
             <path class="line idle" data-line="pv" d="M50 13 L50 50" stroke="${COLORS.pv}"></path>
             <path class="line idle" data-line="grid" d="M14 50 L50 50" stroke="${COLORS.grid}"></path>
             <path class="line idle" data-line="battery" d="M50 87 L50 50" stroke="${COLORS.battery}"></path>
-            <path class="line idle" data-line="home" d="M50 50 L86 50" stroke="${COLORS.home}"></path>
+            <path class="line idle" data-line="home" d="M50 50 L86 50" stroke="var(--primary-text-color)"></path>
           </svg>
           ${node("pv", 50, 13, "mdi:solar-power-variant", COLORS.pv)}
           ${node("grid", 14, 50, "mdi:transmission-tower", COLORS.grid)}
