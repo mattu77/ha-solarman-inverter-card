@@ -660,13 +660,27 @@ class SolarmanInverterCard extends HTMLElement {
   }
 }
 
+// Light version: the flow diagram only, without the detail tiles.
+class SolarmanInverterCardLight extends SolarmanInverterCard {
+  setConfig(config) {
+    super.setConfig({ ...(config || {}), details: false });
+  }
+}
+
 if (!customElements.get("solarman-inverter-card")) {
   customElements.define("solarman-inverter-card", SolarmanInverterCard);
+  customElements.define("solarman-inverter-card-light", SolarmanInverterCardLight);
   window.customCards = window.customCards || [];
   window.customCards.push({
     type: "solarman-inverter-card",
     name: "Solarman inverter",
     description: "Animated energy flow between solar, grid, battery and home, with inverter details.",
     preview: true,
+  });
+  window.customCards.push({
+    type: "solarman-inverter-card-light",
+    name: "Solarman inverter (light)",
+    description: "Energy-flow diagram only, without the detail tiles.",
+    preview: false,
   });
 }

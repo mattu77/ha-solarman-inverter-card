@@ -49,6 +49,10 @@ All optional.
 | `prefix` | – | Part of the entity ids of the inverter to show, e.g. `inverter_deye`; only needed with more than one Solarman inverter |
 | `entities` | – | Override single entities, e.g. `pv_power: sensor.my_pv_power` |
 
+**Light version:** `type: custom:solarman-inverter-card-light` shows only the
+flow diagram, without the detail tiles. It takes the same options;
+`details: false` on the normal card does the same.
+
 ## What it shows
 
 * **Flow diagram** – solar (top), grid (left), home (right) and battery
