@@ -55,7 +55,9 @@ All optional.
   dots show the direction of each flow and move faster with more power; a flow
   under 20 W is drawn as a thin idle line. Grid shows importing / exporting,
   the battery its state of charge and charging / discharging. The battery icon
-  changes with the state of charge in five levels of 20 %.
+  changes with the state of charge in five levels of 20 %. The ring around
+  home is coloured by where the power comes from at that moment: solar
+  (yellow), grid (blue) and battery (green), each in proportion to its share.
 * **Header** – inverter state, work mode and an alarm badge that turns red
   with the alarm or fault text (inverter alarm, inverter fault, battery alarm,
   battery fault).

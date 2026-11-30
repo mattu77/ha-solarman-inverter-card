@@ -93,6 +93,10 @@ const STYLE = `
              overflow: hidden; text-overflow: ellipsis; }
   .node.inv { border-radius: calc(18px * var(--k)); --c: var(--primary-text-color);
               width: calc(100px * var(--k)); height: calc(84px * var(--k)); }
+  /* home: the ring is split by where the power comes from (solar / grid / battery) */
+  .node.home { border-width: calc(5px * var(--k)); border-color: transparent;
+               background: linear-gradient(var(--card-background-color, var(--ha-card-background, #fff)), var(--card-background-color, var(--ha-card-background, #fff))) padding-box,
+                           var(--ring, linear-gradient(var(--divider-color), var(--divider-color))) border-box; }
   .node.off { opacity: 0.55; }
   .cap { position: absolute; transform: translate(-50%, 0); margin-top: calc(50px * var(--k)); font-size: 0.8em;
          color: var(--secondary-text-color); white-space: nowrap; }
@@ -140,6 +144,7 @@ const TILES = [
     rows: [
       ...[1, 2, 3].map((n) => [`L${n}`, (c) => c.fmt(`load_l${n}_power`, "W")]),
       ["Backup output", (c) => c.fmt("load_ups_power", "W")],
+      ["Supplied by", (c) => c.sourcesText()],
       ["Used today", (c) => c.fmt("today_load_consumption", 1, " kWh")],
     ],
   },
@@ -261,6 +266,22 @@ class SolarmanInverterCard extends HTMLElement {
     }
     if (v === null) return null;
     return v <= 0 ? { text: "0 A · blocked", bad: true } : `${fix(v, 0)} A`;
+  }
+
+  // Where the power in the house comes from right now: shares of solar, grid import and battery discharge.
+  sources() {
+    const parts = [
+      ["Solar", COLORS.pv, Math.max(0, this.num("pv_power") || 0)],
+      ["Grid", COLORS.grid, Math.max(0, this.num("grid_power") || 0)],
+      ["Battery", COLORS.battery, Math.max(0, this.num("battery_power") || 0)],
+    ].filter((p) => p[2] >= IDLE_W);
+    const total = parts.reduce((a, p) => a + p[2], 0);
+    return total > 0 ? parts.map(([name, color, w]) => ({ name, color, share: w / total })) : [];
+  }
+
+  sourcesText() {
+    const src = this.sources();
+    return src.length ? src.map((p) => `${p.name.toLowerCase()} ${fix(p.share * 100, 0)} %`).join(" · ") : null;
   }
 
   _programMinutes(n) {
@@ -397,6 +418,19 @@ class SolarmanInverterCard extends HTMLElement {
     this._set(el.f["home.s"], "Home");
     this._set(el.f["inv.v"], this.text("device_state") || "Inverter");
     this._set(el.f["inv.s"], this.fmt("temperature", 0, " °C") || "");
+    // home ring, clockwise from the top: solar, grid, battery
+    let at = 0;
+    const stops = this.sources().map((p) => {
+      const from = at;
+      at += p.share * 100;
+      return `${p.color} ${from.toFixed(1)}% ${at.toFixed(1)}%`;
+    });
+    const ring = stops.length ? `conic-gradient(${stops.join(", ")})` : "";
+    if (el.node.home.style.getPropertyValue("--ring") !== ring) {
+      if (ring) el.node.home.style.setProperty("--ring", ring);
+      else el.node.home.style.removeProperty("--ring");
+    }
+    el.node.home.title = this.sourcesText() || "";
     el.node.pv.classList.toggle("off", pv === null || pv < IDLE_W);
     el.node.grid.classList.toggle("off", grid === null);
     el.node.battery.classList.toggle("off", batt === null);
