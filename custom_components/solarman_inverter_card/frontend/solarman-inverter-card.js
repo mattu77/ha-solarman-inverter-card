@@ -85,6 +85,8 @@ const STYLE = `
   ha-card { font-size: calc(100% * var(--k)); padding: calc(16px * var(--k)); }
   /* optional minimum width: below it the card scrolls sideways instead of squeezing its contents */
   :host([data-minw]) ha-card { overflow-x: auto; }
+  /* optional maximum width: the card stops growing there and is centred in the space it was given */
+  :host([data-maxw]) ha-card { box-sizing: border-box; max-width: var(--maxw); margin-left: auto; margin-right: auto; }
   .inner { min-width: var(--minw, 0); }
   .head { display: flex; align-items: center; gap: calc(8px * var(--k)); flex-wrap: wrap; margin-bottom: calc(8px * var(--k)); }
   .title { font-size: 1.25em; font-weight: 500; flex: 1 1 auto; min-width: 0; }
@@ -217,15 +219,17 @@ const TILES = [
 ];
 
 
-// `min_width` card option: a number of pixels or any CSS length. Sets --minw on the card element.
-function applyMinWidth(card, value) {
-  const v = value === undefined || value === null || value === "" ? "" : /^[0-9.]+$/.test(String(value)) ? `${value}px` : String(value);
-  if (v) {
-    card.style.setProperty("--minw", v);
-    card.setAttribute("data-minw", "");
-  } else {
-    card.style.removeProperty("--minw");
-    card.removeAttribute("data-minw");
+// `min_width` / `max_width` card options: a number of pixels or any CSS length (e.g. "60%").
+function applyWidths(card, min, max) {
+  const css = (value) => (value === undefined || value === null || value === "" ? "" : /^[0-9.]+$/.test(String(value)) ? `${value}px` : String(value));
+  for (const [name, attr, value] of [["--minw", "data-minw", css(min)], ["--maxw", "data-maxw", css(max)]]) {
+    if (value) {
+      card.style.setProperty(name, value);
+      card.setAttribute(attr, "");
+    } else {
+      card.style.removeProperty(name);
+      card.removeAttribute(attr);
+    }
   }
 }
 
@@ -555,7 +559,7 @@ class SolarmanInverterCard extends HTMLElement {
     if (!this._built) this._build();
     this._k = clamp(Number(cfg.scale || 1.1) || 1.1, 0.5, 3);
     this.style.setProperty("--k", String(this._k));
-    applyMinWidth(this, cfg.min_width);
+    applyWidths(this, cfg.min_width, cfg.max_width);
     const el = this._el;
 
     if (!Object.keys(this._ids).length) {
