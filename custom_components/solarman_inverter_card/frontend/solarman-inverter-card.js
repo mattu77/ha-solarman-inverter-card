@@ -142,7 +142,7 @@ const TILES = [
   {
     title: "Battery", icon: "mdi:battery-high", color: COLORS.battery,
     rows: [
-      ["Charge · health", (c) => join([c.fmt("battery", 0, " %"), c.fmt("battery_soh", 0, " %")])],
+      ["SOC · health", (c) => join([c.fmt("battery", 0, " %"), c.fmt("battery_soh", 0, " %")])],
       ["Pack", (c) => join([c.fmt("battery_voltage", 1, " V"), c.fmt("battery_current", 1, " A")])],
       ["Temperature", (c) => c.fmt("battery_temperature", 1, " °C")],
       ["Charge limit", (c) => c.limit("charging")],

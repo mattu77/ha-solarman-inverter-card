@@ -65,7 +65,7 @@ All optional.
 
 ![Wide layout, dark theme, with an alarm](docs/card-wide-dark.png)
 
-The screenshots are rendered from test data; the alarm is simulated.
+The screenshots are rendered from made-up demo values; the alarm is simulated.
 
 ## How entities are found
 
