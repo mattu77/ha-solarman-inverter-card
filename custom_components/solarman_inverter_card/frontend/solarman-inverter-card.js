@@ -115,6 +115,11 @@ const STYLE = `
            grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
   .tile { border: 1px solid var(--divider-color); border-left: calc(4px * var(--k)) solid var(--c); border-radius: calc(8px * var(--k));
           padding: calc(8px * var(--k)) calc(10px * var(--k)); }
+  /* Home tile: the left edge is split by source share (top to bottom: solar, grid, battery) */
+  .tile.split { position: relative; border-left-color: transparent; }
+  .tile.split::before { content: ""; position: absolute; left: calc(-4px * var(--k)); top: -1px; bottom: -1px;
+                        width: calc(4px * var(--k)); background: var(--edge);
+                        border-radius: calc(8px * var(--k)) 0 0 calc(8px * var(--k)); }
   .tile h4 { margin: 0 0 calc(4px * var(--k)); font-size: 1em; font-weight: 600; display: flex; align-items: center; gap: calc(6px * var(--k)); }
   .tile h4 ha-icon { --mdc-icon-size: calc(18px * var(--k)); color: var(--c); }
   .row { display: flex; justify-content: space-between; gap: calc(10px * var(--k)); font-size: 0.88em; padding: 1px 0; }
@@ -551,8 +556,17 @@ class SolarmanInverterCard extends HTMLElement {
     const top = this.sources().reduce((m, p) => (m === null || p.share > m.share ? p : m), null);
     const homeColor = top ? top.color : "var(--secondary-text-color)";
     for (const target of [el.node.home, el.homeTile]) {
-      // the Home detail tile (edge and icon) follows the same colour
+      // the Home detail tile's icon follows the same colour
       if (target && target.style.getPropertyValue("--c") !== homeColor) target.style.setProperty("--c", homeColor);
+    }
+    if (el.homeTile) {
+      // ...and its left edge is split like the ring, top to bottom
+      const edge = stops.length ? `linear-gradient(to bottom, ${stops.join(", ")})` : "";
+      if (el.homeTile.style.getPropertyValue("--edge") !== edge) {
+        if (edge) el.homeTile.style.setProperty("--edge", edge);
+        else el.homeTile.style.removeProperty("--edge");
+        el.homeTile.classList.toggle("split", !!edge);
+      }
     }
     el.node.pv.classList.toggle("off", pv === null || pv < IDLE_W);
     el.node.grid.classList.toggle("off", grid === null);
