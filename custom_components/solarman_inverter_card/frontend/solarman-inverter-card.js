@@ -22,6 +22,9 @@ const COLORS = {
   ok: "var(--success-color, #43a047)",
 };
 const IDLE_W = 20; // below this a flow is drawn as idle
+// Battery icon by state of charge: low up to 25 %, medium up to 65 %, high above.
+const batteryIcon = (soc) =>
+  soc === null ? "mdi:battery-unknown" : soc <= 25 ? "mdi:battery-low" : soc <= 65 ? "mdi:battery-medium" : "mdi:battery-high";
 const BAD_STATES = new Set(["unavailable", "unknown", "none", ""]);
 
 const esc = (v) =>
@@ -297,7 +300,7 @@ class SolarmanInverterCard extends HTMLElement {
       `<div class="node ${cls}" data-node="${cls}" style="left:${x}%;top:${y}%;--c:${color}">
          <ha-icon icon="${icon}"></ha-icon><div class="v" data-f="${cls}.v"></div><div class="s" data-f="${cls}.s"></div></div>`;
     const tiles = cfg.details === false ? "" : `<div class="tiles">${TILES.map(
-      (t, ti) => `<div class="tile" style="--c:${t.color}"><h4><ha-icon icon="${t.icon}"></ha-icon>${t.title}</h4>${t.rows
+      (t, ti) => `<div class="tile" style="--c:${t.color}"><h4><ha-icon icon="${t.icon}" data-tileicon="${t.title}"></ha-icon>${t.title}</h4>${t.rows
         .map((r, ri) => `<div class="row" data-row="${ti}.${ri}"><span class="k">${typeof r[0] === "string" ? esc(r[0]) : ""}</span><span class="val"></span></div>`)
         .join("")}</div>`
     ).join("")}</div>`;
@@ -335,6 +338,7 @@ class SolarmanInverterCard extends HTMLElement {
       chip: Object.fromEntries([...root.querySelectorAll("[data-chip]")].map((e) => [e.dataset.chip, e])),
       row: Object.fromEntries([...root.querySelectorAll("[data-row]")].map((e) => [e.dataset.row, e])),
       missing: root.querySelector("[data-missing]"),
+      batteryIcons: [root.querySelector('[data-node="battery"] ha-icon'), root.querySelector('[data-tileicon="Battery"]')].filter(Boolean),
     };
     this._built = true;
   }
@@ -385,6 +389,8 @@ class SolarmanInverterCard extends HTMLElement {
     this._set(el.f["grid.cap"], grid === null ? "" : Math.abs(grid) < IDLE_W ? "Idle" : grid > 0 ? "Importing" : "Exporting");
     this._set(el.f["battery.v"], batt === null ? "–" : power(Math.abs(batt)));
     this._set(el.f["battery.s"], soc === null ? "Battery" : `${fix(soc, 0)} %`);
+    const bicon = batteryIcon(soc);
+    for (const i of el.batteryIcons) if (i.getAttribute("icon") !== bicon) i.setAttribute("icon", bicon);
     this._set(el.f["battery.cap"], batt === null ? "" : Math.abs(batt) < IDLE_W ? "Idle" : batt > 0 ? "Discharging" : "Charging");
     this._set(el.f["home.v"], power(load));
     this._set(el.f["home.s"], "Home");
