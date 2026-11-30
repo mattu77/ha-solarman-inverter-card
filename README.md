@@ -57,7 +57,9 @@ All optional.
   the battery its state of charge and charging / discharging. The battery icon
   changes with the state of charge in five levels of 20 %. The ring around
   home is coloured by where the power comes from at that moment: solar
-  (yellow), grid (blue) and battery (green), each in proportion to its share.
+  (yellow), grid (blue) and battery (green), each in proportion to its share. The
+  dots flowing to home are coloured the same way: with three equal sources
+  every third dot has the same colour.
 * **Header** – inverter state, work mode and an alarm badge that turns red
   with the alarm or fault text (inverter alarm, inverter fault, battery alarm,
   battery fault).

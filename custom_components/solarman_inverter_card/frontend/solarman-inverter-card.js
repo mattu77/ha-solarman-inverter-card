@@ -22,6 +22,7 @@ const COLORS = {
   ok: "var(--success-color, #43a047)",
 };
 const IDLE_W = 20; // below this a flow is drawn as idle
+const HOME_SLOTS = 12; // dots in the repeating colour pattern towards home (divides by 2, 3, 4 and 6)
 // Battery icon by state of charge, in five levels of 20 %.
 const batteryIcon = (soc) =>
   soc === null ? "mdi:battery-unknown"
@@ -81,7 +82,12 @@ const STYLE = `
   .line.rev { animation: flow-rev var(--dur, 2s) linear infinite; }
   @keyframes flow-fwd { from { stroke-dashoffset: calc(13.1px * var(--k)); } to { stroke-dashoffset: 0; } }
   @keyframes flow-rev { from { stroke-dashoffset: 0; } to { stroke-dashoffset: calc(13.1px * var(--k)); } }
-  @media (prefers-reduced-motion: reduce) { .line.fwd, .line.rev { animation: none; } }
+  /* inverter -> home: one path per source, each drawing only its own dots of a shared repeating pattern */
+  .line.off { display: none; }
+  .line.hsrc { stroke-dashoffset: var(--shift, 0px); }
+  .line.hsrc.fwd { animation: flow-home var(--dur, 12s) linear infinite; }
+  @keyframes flow-home { from { stroke-dashoffset: calc(var(--period) + var(--shift)); } to { stroke-dashoffset: var(--shift); } }
+  @media (prefers-reduced-motion: reduce) { .line.fwd, .line.rev, .line.hsrc.fwd { animation: none; } }
   .node { position: absolute; transform: translate(-50%, -50%); width: calc(92px * var(--k)); height: calc(92px * var(--k));
           box-sizing: border-box; border: calc(3px * var(--k)) solid var(--c); border-radius: 50%;
           background: var(--card-background-color, var(--ha-card-background, #fff));
@@ -340,6 +346,9 @@ class SolarmanInverterCard extends HTMLElement {
             <path class="line idle" data-line="grid" d="M14 50 L50 50" stroke="${COLORS.grid}"></path>
             <path class="line idle" data-line="battery" d="M50 87 L50 50" stroke="${COLORS.battery}"></path>
             <path class="line idle" data-line="home" d="M50 50 L86 50" stroke="var(--primary-text-color)"></path>
+            <path class="line hsrc off" data-homesrc="Solar" d="M50 50 L86 50" stroke="${COLORS.pv}"></path>
+            <path class="line hsrc off" data-homesrc="Grid" d="M50 50 L86 50" stroke="${COLORS.grid}"></path>
+            <path class="line hsrc off" data-homesrc="Battery" d="M50 50 L86 50" stroke="${COLORS.battery}"></path>
           </svg>
           ${node("pv", 50, 13, "mdi:solar-power-variant", COLORS.pv)}
           ${node("grid", 14, 50, "mdi:transmission-tower", COLORS.grid)}
@@ -360,14 +369,22 @@ class SolarmanInverterCard extends HTMLElement {
       chip: Object.fromEntries([...root.querySelectorAll("[data-chip]")].map((e) => [e.dataset.chip, e])),
       row: Object.fromEntries([...root.querySelectorAll("[data-row]")].map((e) => [e.dataset.row, e])),
       missing: root.querySelector("[data-missing]"),
+      homeSrc: Object.fromEntries([...root.querySelectorAll("[data-homesrc]")].map((e) => [e.dataset.homesrc, e])),
+      flow: root.querySelector(".flow"),
       batteryIcons: [root.querySelector('[data-node="battery"] ha-icon'), root.querySelector('[data-tileicon="Battery"]')].filter(Boolean),
     };
+    this._homeSig = "";
     this._built = true;
   }
 
   _set(el, text) {
     const t = text === null || text === undefined ? "" : String(text);
     if (el.textContent !== t) el.textContent = t;
+  }
+
+  // seconds a dot needs to advance one step; faster for more power: 50 W -> 3.5 s, 5 kW -> 1.3 s
+  _stepSeconds(watts) {
+    return Number(clamp(3.5 - 1.1 * Math.log10(Math.max(Math.abs(watts), 50) / 50), 0.6, 3.5).toFixed(1));
   }
 
   // dir: +1 animates along the drawn path, -1 against it, 0 idle
@@ -377,17 +394,76 @@ class SolarmanInverterCard extends HTMLElement {
     const cls = !active ? "line idle" : dir > 0 ? "line fwd" : "line rev";
     if (el.getAttribute("class") !== cls) el.setAttribute("class", cls);
     if (active) {
-      // faster dots for more power: 50 W -> 3.5 s per step, 5 kW -> 1.3 s
-      const dur = clamp(3.5 - 1.1 * Math.log10(Math.max(Math.abs(watts), 50) / 50), 0.6, 3.5).toFixed(1) + "s";
+      const dur = this._stepSeconds(watts) + "s";
       if (el.style.getPropertyValue("--dur") !== dur) el.style.setProperty("--dur", dur);
     }
+  }
+
+  // Dots towards home coloured by source. A repeating pattern of HOME_SLOTS dots is shared out
+  // between the sources in proportion to their share and interleaved (1/3 each -> every third
+  // dot has the same colour). Returns false when there is nothing to show this way.
+  _homeDots(load) {
+    const paths = this._el.homeSrc;
+    const src = this.sources();
+    if (load === null || load < IDLE_W || !src.length) {
+      if (this._homeSig !== "") {
+        Object.values(paths).forEach((p) => p.setAttribute("class", "line hsrc off"));
+        this._homeSig = "";
+      }
+      return false;
+    }
+    const P = HOME_SLOTS;
+    const step = 13 * this._k; // px between dots, same as the other lines
+    // dots per source: largest-remainder rounding of share * P
+    const exact = src.map((p) => p.share * P);
+    const counts = exact.map(Math.floor);
+    let left = P - counts.reduce((a, b) => a + b, 0);
+    exact.map((v, i) => [v - Math.floor(v), i]).sort((a, b) => b[0] - a[0]).forEach(([, i]) => { if (left > 0) { counts[i]++; left--; } });
+    // spread each source's dots evenly over the pattern
+    const given = src.map(() => 0);
+    const order = [];
+    for (let i = 0; i < P; i++) {
+      let best = -1;
+      let need = -Infinity;
+      src.forEach((_, j) => {
+        const n = (counts[j] * (i + 1)) / P - given[j];
+        if (given[j] < counts[j] && n > need) { need = n; best = j; }
+      });
+      order.push(best);
+      given[best]++;
+    }
+    const seconds = this._stepSeconds(load);
+    const sig = order.map((j) => src[j].name[0]).join("") + "|" + seconds + "|" + step;
+    if (sig === this._homeSig) return true;
+    this._homeSig = sig;
+    Object.values(paths).forEach((p) => p.setAttribute("class", "line hsrc off"));
+    const used = [];
+    src.forEach((source, j) => {
+      const slots = order.map((o, i) => (o === j ? i : -1)).filter((i) => i >= 0);
+      if (!slots.length) return;
+      const path = paths[source.name];
+      const dash = [];
+      slots.forEach((slot, n) => {
+        const gap = (slots[(n + 1) % slots.length] - slot + P) % P || P;
+        dash.push("0.1", (gap * step - 0.1).toFixed(2));
+      });
+      path.style.strokeDasharray = dash.join(" ");
+      path.style.setProperty("--period", `${P * step}px`);
+      path.style.setProperty("--shift", `${-slots[0] * step}px`);
+      path.style.setProperty("--dur", `${(seconds * P).toFixed(1)}s`);
+      used.push(path);
+    });
+    void this._el.flow.offsetWidth; // restart the animations together so the colours stay in step
+    used.forEach((p) => p.setAttribute("class", "line hsrc fwd"));
+    return true;
   }
 
   _update() {
     if (!this._hass || !this._config) return;
     if (!this._built) this._build();
     const cfg = this._config;
-    this.style.setProperty("--k", String(clamp(Number(cfg.scale || 1.1) || 1.1, 0.5, 3)));
+    this._k = clamp(Number(cfg.scale || 1.1) || 1.1, 0.5, 3);
+    this.style.setProperty("--k", String(this._k));
     const el = this._el;
 
     if (!Object.keys(this._ids).length) {
@@ -439,7 +515,12 @@ class SolarmanInverterCard extends HTMLElement {
     this._line("pv", pv, pv !== null && pv > 0 ? 1 : 0);
     this._line("grid", grid, grid === null ? 0 : grid > 0 ? 1 : -1);
     this._line("battery", batt, batt === null ? 0 : batt > 0 ? 1 : -1);
-    this._line("home", load, load !== null && load > 0 ? 1 : 0);
+    if (this._homeDots(load)) {
+      const base = el.line.home;
+      if (base.getAttribute("class") !== "line off") base.setAttribute("class", "line off");
+    } else {
+      this._line("home", load, load !== null && load > 0 ? 1 : 0);
+    }
 
     // chips
     const state = this.text("device_state");
