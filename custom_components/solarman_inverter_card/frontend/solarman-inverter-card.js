@@ -126,7 +126,7 @@ const STYLE = `
   .node .s { font-size: 0.72em; color: var(--secondary-text-color); white-space: nowrap; max-width: 92%;
              overflow: hidden; text-overflow: ellipsis; }
   .node.inv { border-radius: calc(18px * var(--k)); --c: var(--primary-text-color);
-              width: calc(85px * var(--k)); height: calc(84px * var(--k)); }
+              width: calc(85px * var(--k)); height: calc(101px * var(--k)); }
   /* home: the ring is split by where the power comes from (solar / grid / battery) */
   .node.home { border-width: calc(5px * var(--k)); border-color: transparent;
                background: linear-gradient(var(--card-background-color, var(--ha-card-background, #fff)), var(--card-background-color, var(--ha-card-background, #fff))) padding-box,
