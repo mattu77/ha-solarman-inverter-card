@@ -13,8 +13,8 @@ a Deye three-phase hybrid (the `deye_p3` profile); other profiles work as far
 as they use the same entity names, and rows without data are simply hidden.
 
 This repository is a small Home Assistant integration whose only job is to
-serve the card and load it in the frontend, so no dashboard resource has to be
-added by hand.
+serve the card and register it as a dashboard resource itself, so nothing has
+to be added by hand.
 
 ## Install
 
