@@ -80,6 +80,10 @@ flow diagram, without the detail tiles. It takes the same options;
   (including the charge and discharge current limits the BMS gives the
   inverter, shown in red as "blocked" at 0 A), inverter temperatures and
   losses, and the time-of-use programs with the active one highlighted.
+* **History** – clicking a node of the diagram or a detail row opens the
+  more-info dialog of its entity, with its history (a row with several values
+  opens the first one: power for the PV strings and phases, SOC for the
+  battery).
 
 ![Wide layout, dark theme, with an alarm](docs/card-wide-dark.png)
 

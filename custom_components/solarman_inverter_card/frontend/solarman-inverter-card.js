@@ -152,10 +152,18 @@ const STYLE = `
   .row .val { font-weight: 500; text-align: right; white-space: nowrap; flex: none; }
   .row.now .k, .row.now .val { color: var(--primary-color); font-weight: 600; }
   .row .bad { color: ${COLORS.bad}; }
+  .row[data-entity] { cursor: pointer; border-radius: 3px; }
+  .row[data-entity]:hover { background: color-mix(in srgb, var(--primary-text-color) 6%, transparent); }
+  .row[data-entity]:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 1px; }
+  .flow [data-entity] { cursor: pointer; }
+  .flow [data-entity]:hover { filter: brightness(1.15); }
+  .flow [data-entity]:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
   .missing { padding: calc(8px * var(--k)); color: var(--secondary-text-color); }
 `;
 
-// Detail tiles. A row is [label, fn(card) -> text | {text, bad} | null]; null hides the row.
+// Detail tiles. A row is [label, fn(card) -> text | {text, bad} | null, (program number,) history keys];
+// null hides the row. Clicking a row opens the more-info dialog (history) of the first of its keys
+// that has an entity.
 const join = (parts) => {
   const p = parts.filter((x) => x !== null && x !== undefined);
   return p.length ? p.join(" · ") : null;
@@ -164,60 +172,69 @@ const TILES = [
   {
     title: "Solar", icon: "mdi:solar-power-variant", color: COLORS.pv,
     rows: [
-      ...[1, 2, 3, 4].map((n) => [`PV${n}`, (c) => join([c.fmt(`pv${n}_power`, "W"), c.fmt(`pv${n}_voltage`, 0, " V"), c.fmt(`pv${n}_current`, 1, " A")])]),
-      ["Today", (c) => c.fmt("today_production", 1, " kWh")],
-      ["Total", (c) => c.fmt("total_production", 0, " kWh")],
+      ...[1, 2, 3, 4].map((n) => [`PV${n}`, (c) => join([c.fmt(`pv${n}_power`, "W"), c.fmt(`pv${n}_voltage`, 0, " V"), c.fmt(`pv${n}_current`, 1, " A")]), [`pv${n}_power`, `pv${n}_voltage`, `pv${n}_current`]]),
+      ["Today", (c) => c.fmt("today_production", 1, " kWh"), ["today_production"]],
+      ["Total", (c) => c.fmt("total_production", 0, " kWh"), ["total_production"]],
     ],
   },
   {
     title: "Grid", icon: "mdi:transmission-tower", color: COLORS.grid,
     rows: [
-      ...[1, 2, 3].map((n) => [`L${n}`, (c) => join([c.fmt(`grid_l${n}_voltage`, 0, " V"), c.fmt(`grid_l${n}_power`, "W")])]),
-      ["Frequency", (c) => c.fmt("grid_frequency", 2, " Hz")],
-      ["Imported today", (c) => c.fmt("today_energy_import", 1, " kWh")],
-      ["Exported today", (c) => c.fmt("today_energy_export", 1, " kWh")],
+      ...[1, 2, 3].map((n) => [`L${n}`, (c) => join([c.fmt(`grid_l${n}_voltage`, 0, " V"), c.fmt(`grid_l${n}_power`, "W")]), [`grid_l${n}_power`, `grid_l${n}_voltage`]]),
+      ["Frequency", (c) => c.fmt("grid_frequency", 2, " Hz"), ["grid_frequency"]],
+      ["Imported today", (c) => c.fmt("today_energy_import", 1, " kWh"), ["today_energy_import"]],
+      ["Exported today", (c) => c.fmt("today_energy_export", 1, " kWh"), ["today_energy_export"]],
     ],
   },
   {
     title: "Home", icon: "mdi:home-lightning-bolt", color: COLORS.home,
     rows: [
-      ...[1, 2, 3].map((n) => [`L${n}`, (c) => c.fmt(`load_l${n}_power`, "W")]),
-      ["Backup output", (c) => c.fmt("load_ups_power", "W")],
-      ["Sources", (c) => c.sourcesRow()],
-      ["Used today", (c) => c.fmt("today_load_consumption", 1, " kWh")],
+      ...[1, 2, 3].map((n) => [`L${n}`, (c) => c.fmt(`load_l${n}_power`, "W"), [`load_l${n}_power`]]),
+      ["Backup output", (c) => c.fmt("load_ups_power", "W"), ["load_ups_power"]],
+      ["Sources", (c) => c.sourcesRow(), ["load_power"]],
+      ["Used today", (c) => c.fmt("today_load_consumption", 1, " kWh"), ["today_load_consumption"]],
     ],
   },
   {
     title: "Battery", icon: "mdi:battery-high", color: COLORS.battery,
     rows: [
-      ["SOC · health", (c) => join([c.fmt("battery", 0, " %"), c.fmt("battery_soh", 0, " %")])],
-      ["Pack", (c) => join([c.fmt("battery_voltage", 1, " V"), c.fmt("battery_current", 1, " A")])],
-      ["Temperature", (c) => c.fmt("battery_temperature", 1, " °C")],
-      ["Charge limit", (c) => c.limit("charging")],
-      ["Discharge limit", (c) => c.limit("discharging")],
-      ["Charged today", (c) => c.fmt("today_battery_charge", 1, " kWh")],
-      ["Discharged today", (c) => c.fmt("today_battery_discharge", 1, " kWh")],
+      ["SOC · health", (c) => join([c.fmt("battery", 0, " %"), c.fmt("battery_soh", 0, " %")]), ["battery", "battery_soh"]],
+      ["Pack", (c) => join([c.fmt("battery_voltage", 1, " V"), c.fmt("battery_current", 1, " A")]), ["battery_voltage", "battery_current"]],
+      ["Temperature", (c) => c.fmt("battery_temperature", 1, " °C"), ["battery_temperature"]],
+      ["Charge limit", (c) => c.limit("charging"), ["battery_bms_charging_current_limit"]],
+      ["Discharge limit", (c) => c.limit("discharging"), ["battery_bms_discharging_current_limit"]],
+      ["Charged today", (c) => c.fmt("today_battery_charge", 1, " kWh"), ["today_battery_charge"]],
+      ["Discharged today", (c) => c.fmt("today_battery_discharge", 1, " kWh"), ["today_battery_discharge"]],
     ],
   },
   {
     title: "Inverter", icon: "mdi:sine-wave", color: "var(--primary-text-color)",
     rows: [
-      ["State", (c) => join([c.text("device_state"), c.text("device_relay")])],
-      ["Temp. AC / DC", (c) => join([c.fmt("temperature", 1), c.fmt("dc_temperature", 1, " °C")])],
-      ["Losses", (c) => c.fmt("power_losses", "W")],
-      ["Mode", (c) => c.text("work_mode")],
-      ["Energy pattern", (c) => c.text("energy_pattern")],
+      ["State", (c) => join([c.text("device_state"), c.text("device_relay")]), ["device_state", "device_relay"]],
+      ["Temp. AC / DC", (c) => join([c.fmt("temperature", 1), c.fmt("dc_temperature", 1, " °C")]), ["temperature", "dc_temperature"]],
+      ["Losses", (c) => c.fmt("power_losses", "W"), ["power_losses"]],
+      ["Mode", (c) => c.text("work_mode"), ["work_mode"]],
+      ["Energy pattern", (c) => c.text("energy_pattern"), ["energy_pattern"]],
     ],
   },
   {
     title: "Time of use", icon: "mdi:clock-outline", color: "var(--secondary-text-color)", programs: true,
     rows: [
-      ["Schedule", (c) => c.text("time_of_use")],
-      ...[1, 2, 3, 4, 5, 6].map((n) => [(c) => c.programLabel(n), (c) => c.program(n), n]),
+      ["Schedule", (c) => c.text("time_of_use"), ["time_of_use"]],
+      ...[1, 2, 3, 4, 5, 6].map((n) => [(c) => c.programLabel(n), (c) => c.program(n), n, [`program_${n}_soc`, `program_${n}_charging`, `program_${n}_time`]]),
     ],
   },
 ];
 
+
+// Diagram items that open the history of an entity when clicked: [element, history keys].
+const GRAPH = [
+  [(el) => el.node.pv, ["pv_power"]],
+  [(el) => el.node.grid, ["grid_power"]], [(el) => el.f["grid.cap"], ["grid_power"]],
+  [(el) => el.node.battery, ["battery_power", "battery"]], [(el) => el.f["battery.cap"], ["battery_power", "battery"]],
+  [(el) => el.node.home, ["load_power"]],
+  [(el) => el.node.inv, ["device_state", "temperature"]],
+];
 
 // `min_width` / `max_width` card options: a number of pixels or any CSS length (e.g. "60%").
 function applyWidths(card, min, max) {
@@ -393,7 +410,11 @@ class SolarmanInverterCard extends HTMLElement {
 
   // ---- rendering --------------------------------------------------------
   _build() {
-    if (!this.shadowRoot) this.attachShadow({ mode: "open" });
+    if (!this.shadowRoot) {
+      this.attachShadow({ mode: "open" });
+      this.shadowRoot.addEventListener("click", (ev) => this._openHistory(ev));
+      this.shadowRoot.addEventListener("keydown", (ev) => this._openHistory(ev));
+    }
     const cfg = this._config || {};
     const node = (cls, x, y, icon, color) =>
       `<div class="node ${cls}" data-node="${cls}" style="left:${x}%;top:${y}%;--c:${color}">
@@ -548,6 +569,28 @@ class SolarmanInverterCard extends HTMLElement {
     }
   }
 
+  // make a detail row or diagram item open the history of its entity (the first key with an entity that has a state)
+  _link(row, keys) {
+    const id = (keys || []).map((k) => this._ids[k]).find((e) => typeof e === "string" && this._hass.states[e]) || "";
+    if ((row.dataset.entity || "") === id) return;
+    if (id) {
+      row.dataset.entity = id;
+      row.tabIndex = 0;
+      row.setAttribute("role", "button");
+    } else {
+      delete row.dataset.entity;
+      row.removeAttribute("tabindex");
+      row.removeAttribute("role");
+    }
+  }
+
+  _openHistory(ev) {
+    const row = ev.target.closest && ev.target.closest("[data-entity]");
+    if (!row || (ev.type === "keydown" && ev.key !== "Enter" && ev.key !== " ")) return;
+    ev.preventDefault();
+    this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: row.dataset.entity }, bubbles: true, composed: true }));
+  }
+
   _update() {
     if (!this._hass || !this._config) return;
     const cfg = this._config;
@@ -576,6 +619,7 @@ class SolarmanInverterCard extends HTMLElement {
     const soc = this.num("battery");
 
     // nodes
+    for (const [pick, keys] of GRAPH) this._link(pick(el), keys);
     this._set(el.f["pv.v"], power(pv));
     this._set(el.f["pv.s"], this.tr("Solar"));
     this._set(el.f["grid.v"], grid === null ? "–" : power(Math.abs(grid)));
@@ -665,6 +709,7 @@ class SolarmanInverterCard extends HTMLElement {
           if (row.hidden !== hide) row.hidden = hide;
           if (hide) return;
           if (typeof r[0] === "function") this._set(row.firstElementChild, r[0](this));
+          this._link(row, r.find(Array.isArray));
           const val = row.lastElementChild;
           const bad = typeof res === "object" && !!res.bad;
           if (typeof res === "object" && res.html !== undefined) {
