@@ -10,12 +10,13 @@
     "http"
   ],
   "after_dependencies": [
-    "lovelace"
+    "lovelace",
+    "solarman"
   ],
   "documentation": "https://github.com/mattu77/ha-solarman-inverter-card",
   "integration_type": "service",
   "iot_class": "calculated",
   "requirements": [],
   "single_config_entry": true,
-  "version": "0.5.8"
+  "version": "0.6.0"
 }

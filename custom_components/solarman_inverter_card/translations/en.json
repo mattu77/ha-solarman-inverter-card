@@ -3,11 +3,51 @@
     "step": {
       "user": {
         "title": "Solarman Inverter Card",
-        "description": "Adds the inverter card to your dashboards. The card shows the entities of the Solarman integration; there is nothing to configure here."
+        "description": "Adds the inverter card to your dashboards, and the battery work mode control for Deye hybrid inverters (settings under Configure)."
       }
     },
     "abort": {
       "single_instance_allowed": "Already set up."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Battery work mode",
+        "description": "Winter mode charges the battery from the grid while the tariff sensor is in an off-peak state. Override BMS limits needs a highest-cell-voltage sensor: it switches itself off when that cell reaches the limit or the sensor goes silent for 10 minutes.",
+        "data": {
+          "tariff_entity": "Tariff sensor",
+          "offpeak_state": "Off-peak state(s), comma separated",
+          "cell_entity": "Highest cell voltage sensor",
+          "cell_limit": "Override off at cell voltage",
+          "lead_voltage": "Charge voltage while overriding (absorption)"
+        },
+        "data_description": {
+          "lead_voltage": "In Lead mode the inverter charges to this pack voltage, ignoring the BMS. 276 V = 3.45 V per cell for 80 LiFePO4 cells."
+        }
+      }
+    }
+  },
+  "entity": {
+    "select": {
+      "work_mode": {
+        "name": "Work mode",
+        "state": {
+          "summer": "Summer",
+          "winter": "Winter",
+          "force_charge": "Force charge"
+        }
+      }
+    },
+    "number": {
+      "discharge_limit": {
+        "name": "On-grid discharge limit"
+      }
+    },
+    "switch": {
+      "override_bms_limits": {
+        "name": "Override BMS limits"
+      }
     }
   }
 }

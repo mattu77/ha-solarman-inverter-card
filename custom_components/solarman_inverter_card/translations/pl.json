@@ -1,0 +1,53 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Solarman Inverter Card",
+        "description": "Dodaje kartę falownika do pulpitów oraz sterowanie trybem pracy magazynu dla falowników hybrydowych Deye (ustawienia w Konfiguruj)."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Już skonfigurowano."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Tryb pracy magazynu",
+        "description": "Tryb zimowy ładuje magazyn z sieci, gdy czujnik taryfy jest w stanie pozaszczytowym. Pomijanie limitów BMS wymaga czujnika najwyższego napięcia ogniwa: wyłącza się samo, gdy to ogniwo osiągnie limit albo czujnik milczy 10 minut.",
+        "data": {
+          "tariff_entity": "Czujnik taryfy",
+          "offpeak_state": "Stan(y) pozaszczytowe, po przecinku",
+          "cell_entity": "Czujnik najwyższego napięcia ogniwa",
+          "cell_limit": "Wyłącz pomijanie przy napięciu ogniwa",
+          "lead_voltage": "Napięcie ładowania przy pomijaniu (absorpcja)"
+        },
+        "data_description": {
+          "lead_voltage": "W trybie Lead falownik ładuje do tego napięcia pakietu, bez względu na BMS. 276 V = 3,45 V na ogniwo dla 80 ogniw LiFePO4."
+        }
+      }
+    }
+  },
+  "entity": {
+    "select": {
+      "work_mode": {
+        "name": "Tryb pracy",
+        "state": {
+          "summer": "Lato",
+          "winter": "Zima",
+          "force_charge": "Wymuszone ładowanie"
+        }
+      }
+    },
+    "number": {
+      "discharge_limit": {
+        "name": "Limit rozładowania przy sieci"
+      }
+    },
+    "switch": {
+      "override_bms_limits": {
+        "name": "Pomiń limity BMS"
+      }
+    }
+  }
+}

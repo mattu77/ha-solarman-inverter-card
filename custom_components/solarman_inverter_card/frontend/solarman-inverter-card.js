@@ -8,6 +8,7 @@
  *   prefix: inverter_deye    # optional, only needed with more than one inverter
  *   scale: 1.1               # optional size factor (default 1.1)
  *   details: true            # optional, false hides the detail tiles
+ *   controls: true           # optional, false hides the battery work mode controls
  *   language: pl             # optional: en or pl (default: Home Assistant's language)
  *   entities:                # optional overrides, key: entity_id
  *     pv_power: sensor.my_pv_power
@@ -44,6 +45,19 @@ const TEXTS = {
     "Energy pattern": "Priorytet", Schedule: "Dni", blocked: "zablokowane", Idle: "Bezczynność", Importing: "Pobór",
     Exporting: "Oddawanie", Charging: "Ładowanie", Discharging: "Rozładowanie", "No alarms": "Brak alarmów",
     "Battery alarm": "Alarm magazynu", "Battery fault": "Usterka magazynu",
+    Summer: "Lato", Winter: "Zima", "Force charge": "Wymuszone ładowanie", "Override BMS limits": "Pomiń limity BMS",
+    "On-grid discharge limit": "Limit rozładowania przy sieci",
+    "PV charges the battery; the grid only keeps it at {l}.": "PV ładuje magazyn; sieć tylko utrzymuje {l}.",
+    "Off-peak: charging from the grid to 100 %.": "Poza szczytem: ładowanie z sieci do 100 %.",
+    "Peak: the battery is used down to {l}.": "Szczyt: magazyn rozładowuje się do {l}.",
+    "No tariff sensor set (integration options): works like Summer.": "Brak czujnika taryfy (opcje integracji): działa jak Lato.",
+    "Tariff unknown: works like Summer.": "Taryfa nieznana: działa jak Lato.",
+    "Charging from the grid to 100 % until you choose another mode.": "Ładowanie z sieci do 100 % aż do zmiany trybu.",
+    "Lead mode: BMS limits ignored, charging to {v} V, switches off at cell {c} V.": "Tryb Lead: limity BMS pominięte, ładowanie do {v} V, wyłączy się przy ogniwie {c} V.",
+    "Not applied: {e}": "Nie zastosowano: {e}",
+    "Needs a highest-cell-voltage sensor in the integration options.": "Wymaga czujnika najwyższego napięcia ogniwa w opcjach integracji.",
+    "Override BMS limits? The inverter switches to Lead-battery mode and ignores the current limits of the BMS. It charges up to {v} V and switches back when the highest cell reaches {c} V.":
+      "Pominąć limity BMS? Falownik przejdzie w tryb Lead i zignoruje limity prądu z BMS. Ładuje do {v} V i wraca, gdy najwyższe ogniwo osiągnie {c} V.",
     "No Solarman inverter entities found. Install the Solarman integration, or set <code>prefix</code> or <code>entities</code> in the card.":
       "Nie znaleziono encji falownika z integracji Solarman. Zainstaluj integrację Solarman albo ustaw <code>prefix</code> lub <code>entities</code> w karcie.",
   },
@@ -159,6 +173,30 @@ const STYLE = `
   .flow [data-entity]:hover { filter: brightness(1.15); }
   .flow [data-entity]:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
   .missing { padding: calc(8px * var(--k)); color: var(--secondary-text-color); }
+
+  .ctl { display: flex; flex-wrap: wrap; align-items: center; gap: calc(8px * var(--k)) calc(16px * var(--k));
+         margin: 0 auto calc(6px * var(--k)); justify-content: center; font-size: 0.9em; }
+  .ctl[hidden], .ctl [hidden] { display: none; }
+  .seg { display: inline-flex; border: 1px solid var(--divider-color); border-radius: 999px; overflow: hidden; }
+  .seg button { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: calc(4px * var(--k));
+                padding: calc(4px * var(--k)) calc(12px * var(--k)); white-space: nowrap; color: var(--primary-text-color); }
+  .seg button + button { border-left: 1px solid var(--divider-color); }
+  .seg button ha-icon { --mdc-icon-size: calc(16px * var(--k)); }
+  .seg button[aria-checked="true"] { background: var(--c); color: var(--text-primary-color, #fff); font-weight: 500; }
+  .seg button:focus-visible, .ctl input:focus-visible, .lim button:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 1px; }
+  .seg button:disabled, .lim button:disabled { cursor: default; opacity: 0.5; }
+  .chk { display: inline-flex; align-items: center; gap: calc(6px * var(--k)); cursor: pointer; white-space: nowrap; }
+  .chk input { width: calc(16px * var(--k)); height: calc(16px * var(--k)); margin: 0; accent-color: ${COLORS.bad}; cursor: pointer; }
+  .chk.on { color: ${COLORS.bad}; font-weight: 500; }
+  .lim { display: inline-flex; align-items: center; gap: calc(4px * var(--k)); white-space: nowrap; }
+  .lim .k { color: var(--secondary-text-color); margin-right: calc(4px * var(--k)); }
+  .lim button { all: unset; cursor: pointer; width: calc(22px * var(--k)); height: calc(22px * var(--k)); text-align: center;
+                line-height: calc(22px * var(--k)); border-radius: 50%; background: var(--secondary-background-color); }
+  .lim input { width: 3.2em; text-align: right; font: inherit; color: inherit; background: transparent;
+               border: 1px solid var(--divider-color); border-radius: 4px; padding: 1px 4px; -moz-appearance: textfield; }
+  .lim input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+  .ctlnote { flex-basis: 100%; text-align: center; font-size: 0.9em; color: var(--secondary-text-color); }
+  .ctlnote .warn { color: ${COLORS.bad}; font-weight: 500; }
 `;
 
 // Detail tiles. A row is [label, fn(card) -> text | {text, bad} | null, (program number,) history keys];
@@ -278,7 +316,7 @@ class SolarmanInverterCard extends HTMLElement {
   }
 
   getCardSize() {
-    return this._config && this._config.details === false ? 7 : 12;
+    return this._config && this._config.details === false ? 7 : 13;
   }
 
   // ---- entity lookup ----------------------------------------------------
@@ -300,6 +338,12 @@ class SolarmanInverterCard extends HTMLElement {
     }
     Object.assign(ids, cfg.entities || {});
     this._ids = ids;
+    // battery work mode controls of this integration
+    for (const [key, domain] of [["ctl_mode", "select"], ["ctl_limit", "number"], ["ctl_override", "switch"]]) {
+      const tk = { ctl_mode: "work_mode", ctl_limit: "discharge_limit", ctl_override: "override_bms_limits" }[key];
+      const id = Object.keys(reg).find((e) => e.startsWith(domain + ".") && reg[e].platform === "solarman_inverter_card" && reg[e].translation_key === tk);
+      if (id && !ids[key]) ids[key] = id;
+    }
     this._used = new Set(Object.values(ids));
     this._seen = new Map();
   }
@@ -412,7 +456,8 @@ class SolarmanInverterCard extends HTMLElement {
   _build() {
     if (!this.shadowRoot) {
       this.attachShadow({ mode: "open" });
-      this.shadowRoot.addEventListener("click", (ev) => this._openHistory(ev));
+      this.shadowRoot.addEventListener("click", (ev) => this._control(ev) || this._openHistory(ev));
+      this.shadowRoot.addEventListener("change", (ev) => this._control(ev));
       this.shadowRoot.addEventListener("keydown", (ev) => this._openHistory(ev));
     }
     const cfg = this._config || {};
@@ -428,6 +473,14 @@ class SolarmanInverterCard extends HTMLElement {
         .map((r, ri) => `<div class="row" data-row="${ti}.${ri}"><span class="k">${typeof r[0] === "string" ? esc(this.tr(r[0])) : ""}</span><span class="val"></span></div>`)
         .join("")}</div>`
     ).join("")}</div>`;
+    const modeBtn = (mode, icon, label, color) =>
+      `<button role="radio" data-mode="${mode}" style="--c:${color}"><ha-icon icon="${icon}"></ha-icon>${esc(this.tr(label))}</button>`;
+    const controls = cfg.details === false || cfg.controls === false ? "" : `<div class="ctl" data-ctl hidden>
+        <div class="seg" role="radiogroup">${modeBtn("summer", "mdi:weather-sunny", "Summer", COLORS.pv)}${modeBtn("winter", "mdi:snowflake", "Winter", COLORS.grid)}${modeBtn("force_charge", "mdi:battery-charging-high", "Force charge", COLORS.battery)}</div>
+        <label class="chk" data-ovl><input type="checkbox" data-override>${esc(this.tr("Override BMS limits"))}</label>
+        <span class="lim" data-lim><span class="k">${esc(this.tr("On-grid discharge limit"))}</span><button data-step="-5" aria-label="-5">−</button><input type="number" min="5" max="100" step="1" data-limit><span>%</span><button data-step="5" aria-label="+5">+</button></span>
+        <div class="ctlnote" data-ctlnote></div>
+      </div>`;
     this.shadowRoot.innerHTML = `<style>${STYLE}</style>
       <ha-card><div class="inner">
         <div class="head">
@@ -454,6 +507,7 @@ class SolarmanInverterCard extends HTMLElement {
           <div class="cap" data-f="grid.cap" style="left:14%;top:50%"></div>
           <div class="cap" data-f="battery.cap" style="left:50%;top:87%"></div>
         </div>
+        ${controls}
         ${tiles}
         <div class="missing" data-missing hidden></div>
       </div></ha-card>`;
@@ -465,6 +519,7 @@ class SolarmanInverterCard extends HTMLElement {
       chip: Object.fromEntries([...root.querySelectorAll("[data-chip]")].map((e) => [e.dataset.chip, e])),
       row: Object.fromEntries([...root.querySelectorAll("[data-row]")].map((e) => [e.dataset.row, e])),
       missing: root.querySelector("[data-missing]"),
+      ctl: root.querySelector("[data-ctl]"),
       mix: {},
       flow: root.querySelector(".flow"),
       homeTile: root.querySelector('[data-tile="Home"]'),
@@ -591,6 +646,106 @@ class SolarmanInverterCard extends HTMLElement {
     this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: row.dataset.entity }, bubbles: true, composed: true }));
   }
 
+  // ---- battery work mode controls ---------------------------------------
+  _call(domain, service, data) {
+    return this._hass.callService(domain, service, data).catch((err) => {
+      this._ctlError = (err && err.message) || String(err);
+      this._update();
+    });
+  }
+
+  _control(ev) {
+    const t = ev.target;
+    if (!t || !t.closest || !this._el || !this._el.ctl || !this._el.ctl.contains(t)) return false;
+    this._ctlError = null;
+    const mode = t.closest("[data-mode]");
+    if (mode && ev.type === "click") {
+      if (!mode.disabled && this._ids.ctl_mode) this._call("select", "select_option", { entity_id: this._ids.ctl_mode, option: mode.dataset.mode });
+      return true;
+    }
+    const step = t.closest("[data-step]");
+    if (step && ev.type === "click") {
+      const cur = this.num("ctl_limit");
+      if (cur !== null) this._setLimit(cur + Number(step.dataset.step));
+      return true;
+    }
+    if (t.matches("[data-limit]") && ev.type === "change") {
+      this._setLimit(Number(t.value));
+      return true;
+    }
+    if (t.matches("[data-override]") && ev.type === "change") {
+      const st = this._state("ctl_override");
+      const a = (st && st.attributes) || {};
+      if (t.checked) {
+        const msg = this.tr("Override BMS limits? The inverter switches to Lead-battery mode and ignores the current limits of the BMS. It charges up to {v} V and switches back when the highest cell reaches {c} V.")
+          .replace("{v}", a.lead_voltage ?? "?").replace("{c}", a.cell_limit ?? "?");
+        if (!window.confirm(msg)) {
+          t.checked = false;
+          return true;
+        }
+      }
+      this._call("switch", t.checked ? "turn_on" : "turn_off", { entity_id: this._ids.ctl_override });
+      return true;
+    }
+    return ev.type === "click" && !!t.closest("button, input, label");
+  }
+
+  _setLimit(v) {
+    if (!Number.isFinite(v) || !this._ids.ctl_limit) return;
+    v = clamp(Math.round(v), 5, 100);
+    this._call("number", "set_value", { entity_id: this._ids.ctl_limit, value: v });
+  }
+
+  _renderControls() {
+    const el = this._el;
+    const modeSt = this._state("ctl_mode");
+    const show = !!(el.ctl && modeSt);
+    if (!el.ctl) return;
+    if (el.ctl.hidden === show) el.ctl.hidden = !show;
+    if (!show) return;
+    const off = BAD_STATES.has(String(modeSt.state).toLowerCase());
+    const a = modeSt.attributes || {};
+    for (const b of el.ctl.querySelectorAll("[data-mode]")) {
+      const on = String(b.dataset.mode === modeSt.state);
+      if (b.getAttribute("aria-checked") !== on) b.setAttribute("aria-checked", on);
+      b.disabled = off;
+    }
+    const limit = this.num("ctl_limit");
+    const input = el.ctl.querySelector("[data-limit]");
+    if (this.shadowRoot.activeElement !== input && input.value !== (limit === null ? "" : String(limit))) input.value = limit === null ? "" : String(limit);
+    input.disabled = limit === null;
+    for (const b of el.ctl.querySelectorAll("[data-step]")) b.disabled = limit === null;
+    const ov = this._state("ctl_override");
+    const ovl = el.ctl.querySelector("[data-ovl]");
+    const box = ovl.querySelector("input");
+    ovl.hidden = !ov;
+    const ovOn = !!ov && ov.state === "on";
+    const ovAvail = !!ov && !BAD_STATES.has(String(ov.state).toLowerCase());
+    box.checked = ovOn;
+    box.disabled = !ovAvail;
+    ovl.classList.toggle("on", ovOn);
+    ovl.title = ov && !ovAvail ? this.tr("Needs a highest-cell-voltage sensor in the integration options.") : "";
+    // what the chosen mode is doing now
+    const l = limit === null ? "–" : `${limit} %`;
+    const notes = [];
+    if (modeSt.state === "summer") notes.push(esc(this.tr("PV charges the battery; the grid only keeps it at {l}.").replace("{l}", l)));
+    else if (modeSt.state === "force_charge") notes.push(esc(this.tr("Charging from the grid to 100 % until you choose another mode.")));
+    else if (modeSt.state === "winter") {
+      notes.push(esc(this.tr(!a.tariff_entity ? "No tariff sensor set (integration options): works like Summer."
+        : a.offpeak === true ? "Off-peak: charging from the grid to 100 %."
+        : a.offpeak === false ? "Peak: the battery is used down to {l}." : "Tariff unknown: works like Summer.").replace("{l}", l)));
+    }
+    if (ovOn) {
+      notes.push(`<span class="warn">${esc(this.tr("Lead mode: BMS limits ignored, charging to {v} V, switches off at cell {c} V.")
+        .replace("{v}", (ov.attributes || {}).lead_voltage ?? "?").replace("{c}", (ov.attributes || {}).cell_limit ?? "?"))}</span>`);
+    }
+    const err = this._ctlError || a.last_error;
+    if (err) notes.push(`<span class="warn">${esc(this.tr("Not applied: {e}").replace("{e}", err))}</span>`);
+    const html = notes.join(" ");
+    const note = el.ctl.querySelector("[data-ctlnote]");
+    if (note.innerHTML !== html) note.innerHTML = html;
+  }
+
   _update() {
     if (!this._hass || !this._config) return;
     const cfg = this._config;
@@ -697,6 +852,8 @@ class SolarmanInverterCard extends HTMLElement {
     if (icon.getAttribute("icon") !== wanted) icon.setAttribute("icon", wanted);
     icon.style.color = problems.length ? "" : COLORS.ok;
     this._set(el.chip.alarm.lastElementChild, problems.length ? problems.join(", ") : this.tr("No alarms"));
+
+    this._renderControls();
 
     // detail tiles
     if (cfg.details !== false) {
